@@ -9,8 +9,8 @@ import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../services/pdf_search_service.dart';
 import '../theme/palette.dart';
-import '../widgets/pdf_search_sheet.dart';
 
 /// A continuous PDF reader with a smooth, frame-driven auto scroller.
 ///
@@ -61,6 +61,17 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   int _seenRevision = 0;
   bool _controlsVisible = true;
 
+  // Find (Google Drive-style find-in-page overlay).
+  bool _findOpen = false;
+  String _findQuery = '';
+  int _findIndex = -1; // 0-based index into _findMatches
+  List<PdfFindMatch> _findMatches = const [];
+  bool _findSearching = false;
+  Timer? _findDebounce;
+  int _findRevision = 0;
+  final TextEditingController _findController = TextEditingController();
+  final FocusNode _findFocus = FocusNode();
+
   // Page layout (recomputed only when the document or width changes).
   double? _layoutWidth;
   int _layoutRevision = -1;
@@ -87,6 +98,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   @override
   void dispose() {
+    unawaited(PdfSearchService.instance.clearFindCache());
+    _findDebounce?.cancel();
+    _findController.dispose();
+    _findFocus.dispose();
     _provider.removeListener(_handleProviderChanged);
     _ticker.dispose();
     _scrollController.dispose();
@@ -106,6 +121,12 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       _lastTick = null;
       _currentPage.value = 1;
       _progress.value = 0;
+      _findDebounce?.cancel();
+      _findQuery = '';
+      _findIndex = -1;
+      _findMatches = const [];
+      _findController.clear();
+      _findSearching = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scrollController.hasClients) {
           _scrollController.jumpTo(0);
@@ -197,46 +218,94 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     if (!scrubbing) _lastTick = null;
   }
 
-  void _goToPage(int page) {
-    if (_pageTops.isEmpty || !_scrollController.hasClients) return;
-    final index = (page - 1).clamp(0, _pageTops.length - 1);
-    final position = _scrollController.position;
-    final target = (_pageTops[index] - _topPadding).clamp(
-      0.0,
-      position.maxScrollExtent,
-    );
-    _scrollController.jumpTo(target);
-    _currentPage.value = index + 1;
-  }
-
-  Future<void> _openSearch() async {
+  void _openFind() {
     final path = _provider.filePath;
     if (path == null) return;
     _provider.stop();
+    setState(() => _findOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _findFocus.requestFocus();
+    });
+  }
 
-    final page = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        final media = MediaQuery.of(context);
-        final available =
-            media.size.height -
-            media.viewInsets.bottom -
-            media.padding.top -
-            16;
-        return Padding(
-          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-          child: SizedBox(
-            height: available.clamp(280.0, 720.0),
-            child: PdfSearchSheet(path: path),
-          ),
+  void _closeFind() {
+    _findDebounce?.cancel();
+    setState(() {
+      _findOpen = false;
+      _findQuery = '';
+      _findIndex = -1;
+      _findMatches = const [];
+      _findController.clear();
+    });
+    unawaited(PdfSearchService.instance.clearFindCache());
+  }
+
+  void _updateFindQuery(String query) {
+    _findDebounce?.cancel();
+    final revision = ++_findRevision;
+
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _findQuery = '';
+        _findIndex = -1;
+        _findMatches = const [];
+        _findSearching = false;
+      });
+      return;
+    }
+
+    setState(() => _findSearching = true);
+    _findDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final matches = await PdfSearchService.instance.findMatches(
+          path: _provider.filePath ?? '',
+          query: trimmed,
         );
-      },
-    );
+        if (!mounted || revision != _findRevision) return;
+        _findQuery = trimmed;
+        setState(() {
+          _findMatches = matches;
+          _findIndex = matches.isEmpty ? -1 : 0;
+          _findSearching = false;
+        });
+        if (_findIndex >= 0) _scrollToFindMatch(_findIndex);
+      } catch (_) {
+        if (!mounted || revision != _findRevision) return;
+        setState(() {
+          _findMatches = const [];
+          _findIndex = -1;
+          _findSearching = false;
+        });
+      }
+    });
+  }
 
-    if (page != null && mounted) _goToPage(page);
+  /// Scrolls to the given match. Used by the up/down match navigator.
+  void _scrollToFindMatch(int index) {
+    if (_findMatches.isEmpty || _pageHeights.isEmpty) return;
+    final match = _findMatches[index];
+    final pageIndex = match.page - 1;
+    if (pageIndex < 0 || pageIndex >= _pageTops.length) return;
+
+    final pageTop = _pageTops[pageIndex];
+    final pageHeight = _pageHeights[pageIndex];
+    final center = pageTop + match.y * pageHeight;
+    final position = _scrollController.position;
+    final viewport = position.viewportDimension;
+    final target = (center - viewport / 2).clamp(0.0, position.maxScrollExtent);
+    _scrollController.jumpTo(target);
+    _currentPage.value = pageIndex + 1;
+  }
+
+  void _stepFindMatch(int delta) {
+    if (_findMatches.isEmpty) return;
+    final count = _findMatches.length;
+    final next = _findIndex < 0
+        ? (delta > 0 ? 0 : count - 1)
+        : (_findIndex + delta) % count;
+    setState(() => _findIndex = next);
+    _scrollToFindMatch(next);
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
@@ -484,16 +553,36 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               ),
             ),
 
-            // Top bar
+            // Top bar / find bar (find replaces the top bar when open)
             Align(
               alignment: Alignment.topCenter,
               child: _Chrome(
-                visible: _controlsVisible,
+                visible: _controlsVisible && !_findOpen,
                 fromTop: true,
                 child: _TopBar(
                   onBack: () => Navigator.of(context).maybePop(),
-                  onSearch: _openSearch,
+                  onSearch: _openFind,
                   progress: _progress,
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.topCenter,
+              child: _Chrome(
+                visible: _findOpen,
+                fromTop: true,
+                child: _FindBar(
+                  controller: _findController,
+                  focusNode: _findFocus,
+                  query: _findQuery,
+                  searching: _findSearching,
+                  total: _findMatches.length,
+                  index: _findIndex,
+                  onChanged: _updateFindQuery,
+                  onSubmitted: (_) => _stepFindMatch(1),
+                  onPrevious: () => _stepFindMatch(-1),
+                  onNext: () => _stepFindMatch(1),
+                  onClose: _closeFind,
                 ),
               ),
             ),
@@ -616,6 +705,15 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                   scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
                   itemCount: _pageHeights.length,
                   itemBuilder: (context, index) {
+                    final page = index + 1;
+                    final pageHighlights = <PdfFindMatch>[];
+                    for (final match in _findMatches) {
+                      if (match.page == page) pageHighlights.add(match);
+                    }
+                    final activeFindMatch =
+                        _findMatches.isEmpty || _findIndex < 0
+                        ? null
+                        : _findMatches[_findIndex];
                     return Padding(
                       padding: EdgeInsets.only(bottom: _pageGap * _zoom),
                       child: RepaintBoundary(
@@ -624,6 +722,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                           index: index,
                           width: pageWidth,
                           height: _pageHeights[index],
+                          highlights: pageHighlights,
+                          activeHighlight: activeFindMatch?.page == page
+                              ? activeFindMatch
+                              : null,
                         ),
                       ),
                     );
@@ -1197,17 +1299,22 @@ class _PdfPageView extends StatelessWidget {
     required this.index,
     required this.width,
     required this.height,
+    this.highlights = const <PdfFindMatch>[],
+    this.activeHighlight,
   });
 
   final PdfViewerProvider provider;
   final int index;
   final double width;
   final double height;
+  final List<PdfFindMatch> highlights;
+  final PdfFindMatch? activeHighlight;
 
   @override
   Widget build(BuildContext context) {
     final document = provider.document;
     final colorScheme = Theme.of(context).colorScheme;
+    final active = activeHighlight;
 
     return Container(
       width: width,
@@ -1220,38 +1327,86 @@ class _PdfPageView extends StatelessWidget {
           color: const Color(0xFF14102E).withValues(alpha: 0.08),
         ),
       ),
-      child: document == null
-          ? const SizedBox.expand()
-          : Image(
-              image: PdfPageImageProvider(
-                provider.pageImage(index),
-                index,
-                document.id,
-              ),
-              width: width,
-              height: height,
-              fit: BoxFit.fill,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                if (wasSynchronouslyLoaded || frame != null) return child;
-                return const ColoredBox(color: Colors.white);
-              },
-              errorBuilder: (context, error, stackTrace) {
-                return ColoredBox(
-                  color: Colors.white,
-                  child: Center(
-                    child: Text(
-                      'Page ${index + 1} could not be rendered',
-                      style: TextStyle(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 12,
+      child: Stack(
+        children: [
+          document == null
+              ? const SizedBox.expand()
+              : Image(
+                  image: PdfPageImageProvider(
+                    provider.pageImage(index),
+                    index,
+                    document.id,
+                  ),
+                  width: width,
+                  height: height,
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: true,
+                  frameBuilder:
+                      (context, child, frame, wasSynchronouslyLoaded) {
+                        if (wasSynchronouslyLoaded || frame != null) {
+                          return child;
+                        }
+                        return const ColoredBox(color: Colors.white);
+                      },
+                  errorBuilder: (context, error, stackTrace) {
+                    return ColoredBox(
+                      color: Colors.white,
+                      child: Center(
+                        child: Text(
+                          'Page ${index + 1} could not be rendered',
+                          style: TextStyle(
+                            color: colorScheme.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+          // Search highlights (drawn over the rasterized page).
+          if (highlights.isNotEmpty) ...[
+            // Non-active matches: soft translucent amber.
+            for (final match in highlights)
+              if (!identical(match, active))
+                Positioned(
+                  left: match.x * width,
+                  top: match.y * height,
+                  width: match.w * width,
+                  height: match.h * height,
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
-                );
-              },
-            ),
+                ),
+            // The active match: strong amber box.
+            if (activeHighlight != null)
+              // ignore: unnecessary_null_checks
+              Positioned(
+                left: activeHighlight!.x * width,
+                top: activeHighlight!.y * height,
+                width: activeHighlight!.w * width,
+                height: activeHighlight!.h * height,
+                child: IgnorePointer(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(2),
+                      border: Border.all(
+                        color: const Color(0xFF8A5A00),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1380,6 +1535,117 @@ class _MessageView extends StatelessWidget {
                   vertical: 16,
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FindBar extends StatelessWidget {
+  const _FindBar({
+    required this.controller,
+    required this.focusNode,
+    required this.query,
+    required this.searching,
+    required this.total,
+    required this.index,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onClose,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String query;
+  final bool searching;
+  final int total;
+  final int index;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    final hasQuery = query.isNotEmpty;
+    final hasMatches = total > 0;
+    final position = hasMatches ? index + 1 : 0;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
+      ),
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+      child: SafeArea(
+        bottom: false,
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                focusNode: focusNode,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                style: textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                onChanged: onChanged,
+                onSubmitted: (value) {
+                  onSubmitted(value);
+                },
+                decoration: InputDecoration(
+                  hintText: 'Find in document',
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (searching)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else if (hasQuery)
+              Text(
+                hasMatches ? '$position/$total' : '0/0',
+                style: textTheme.labelLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            const SizedBox(width: 4),
+            IconButton(
+              onPressed: hasMatches ? onPrevious : null,
+              tooltip: 'Previous match',
+              icon: const Icon(Icons.keyboard_arrow_up_rounded),
+            ),
+            IconButton(
+              onPressed: hasMatches ? onNext : null,
+              tooltip: 'Next match',
+              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            ),
+            IconButton(
+              onPressed: onClose,
+              tooltip: 'Close',
+              icon: const Icon(Icons.close_rounded),
             ),
           ],
         ),

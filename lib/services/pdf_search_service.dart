@@ -1,16 +1,38 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// A single search hit inside the PDF.
-class PdfSearchResult {
-  const PdfSearchResult({required this.page, required this.snippet});
+/// A single match highlight rectangle, normalized to page bounds (0..1).
+class PdfFindMatch {
+  const PdfFindMatch({
+    required this.page,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.rotation,
+  });
 
+  /// 1-based page number.
   final int page;
-  final String snippet;
+
+  /// Normalized left edge of the glyph run, in page widths.
+  final double x;
+
+  /// Normalized top edge of the glyph run, in page heights.
+  final double y;
+
+  /// Normalized width, in page widths.
+  final double w;
+
+  /// Normalized height, in page heights.
+  final double h;
+
+  /// Page rotation in degrees (0/90/180/270).
+  final int rotation;
 }
 
-/// Runs text searches inside a PDF. Extraction happens natively (PDFBox) so it
-/// works on documents the renderer has already loaded.
+/// Runs text searches inside a PDF. Match extraction happens natively
+/// (PDFBox) and returns rectangles for highlighting.
 class PdfSearchService {
   PdfSearchService._();
 
@@ -18,34 +40,46 @@ class PdfSearchService {
 
   static const MethodChannel _channel = MethodChannel('pdf_reader/intents');
 
-  Future<List<PdfSearchResult>> search({
+  /// Returns all matches for [query], capped at 500, in reading order.
+  Future<List<PdfFindMatch>> findMatches({
     required String path,
     required String query,
   }) async {
     try {
-      final raw = await _channel.invokeListMethod<dynamic>('searchPdf', {
+      final raw = await _channel.invokeListMethod<dynamic>('findMatches', {
         'path': path,
         'query': query,
       });
-
       if (raw == null) return const [];
       return raw
           .whereType<Map<dynamic, dynamic>>()
-          .map((item) {
-            return PdfSearchResult(
+          .map(
+            (item) => PdfFindMatch(
               page: (item['page'] as num?)?.toInt() ?? 1,
-              snippet: (item['snippet'] as String?) ?? '',
-            );
-          })
+              x: (item['x'] as num?)?.toDouble() ?? 0,
+              y: (item['y'] as num?)?.toDouble() ?? 0,
+              w: (item['w'] as num?)?.toDouble() ?? 0,
+              h: (item['h'] as num?)?.toDouble() ?? 0,
+              rotation: (item['rotation'] as num?)?.toInt() ?? 0,
+            ),
+          )
           .toList(growable: false);
     } on MissingPluginException {
+      return const [];
+    } on PlatformException catch (error) {
       if (kDebugMode) {
-        debugPrint('Search is only available on Android.');
+        debugPrint('PDF find failed: $error');
       }
       rethrow;
-    } on PlatformException catch (error) {
-      debugPrint('PDF search failed: $error');
-      rethrow;
+    }
+  }
+
+  /// Drops the cached session used to serve fast repeated searches.
+  Future<void> clearFindCache() async {
+    try {
+      await _channel.invokeMethod<void>('clearFindCache');
+    } on PlatformException {
+      // Missing plugin on non-Android platforms; nothing to clear.
     }
   }
 }

@@ -7,25 +7,23 @@ import android.provider.OpenableColumns
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
-import java.util.Locale
+
 
 class MainActivity : FlutterActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
         private const val CHANNEL = "pdf_reader/intents"
-
-        private const val MAX_RESULTS = 300
-        private const val MAX_MATCHES_PER_PAGE = 3
     }
 
     private var channel: MethodChannel? = null
     private var lastPath: String? = null
+    private var findSession: PdfFindSession? = null
+    private var findSessionPath: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,14 +43,20 @@ class MainActivity : FlutterActivity() {
                         result.success(lastPath)
                     }
 
-                    "searchPdf" -> {
+                    "findMatches" -> {
                         val path = call.argument<String>("path")
                         val query = call.argument<String>("query")
                         if (path.isNullOrBlank() || query.isNullOrBlank()) {
-                            result.error("INVALID_ARGS", "A file path and query are required.", null)
+                            result.success(emptyList<Map<String, Any>>())
                         } else {
-                            searchPdf(path, query, result)
+                            findMatches(path, query, result)
                         }
+                    }
+
+                    "clearFindCache" -> {
+                        findSession = null
+                        findSessionPath = null
+                        result.success(true)
                     }
 
                     else -> result.notImplemented()
@@ -127,60 +131,30 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Extracts the text of every page with PDFBox and returns matching page
-     * numbers with a short snippet around each hit. Runs on a worker thread so
-     * large documents never block the UI.
+     * Finds all occurrences of [query] in the PDF. Runs on a worker thread so
+     * large documents never block the UI; results come back as rectangles for
+     * the highlight overlay.
      */
-    private fun searchPdf(path: String, query: String, result: MethodChannel.Result) {
+    private fun findMatches(path: String, query: String, result: MethodChannel.Result) {
         Thread {
-            var document: PDDocument? = null
             try {
-                document = PDDocument.load(File(path))
-                val stripper = PDFTextStripper()
-                val needle = query.trim().lowercase(Locale.ROOT)
-                val matches = mutableListOf<Map<String, Any>>()
-
-                for (page in 1..document.numberOfPages) {
-                    stripper.startPage = page
-                    stripper.endPage = page
-                    val text = stripper.getText(document)
-                        .replace('\u0000', ' ')
-                        .trim()
-                    if (text.isEmpty()) continue
-
-                    val lower = text.lowercase(Locale.ROOT)
-                    var index = lower.indexOf(needle)
-                    var hits = 0
-                    while (index >= 0 && hits < MAX_MATCHES_PER_PAGE) {
-                        val start = (index - 70).coerceAtLeast(0)
-                        val end = (index + needle.length + 90)
-                            .coerceAtMost(text.length)
-                        val snippet = text.substring(start, end)
-                            .replace(Regex("\\s+"), " ")
-                            .trim()
-                        matches.add(mapOf("page" to page, "snippet" to snippet))
-                        hits++
-                        index = lower.indexOf(needle, index + needle.length)
-                    }
-
-                    if (matches.size >= MAX_RESULTS) break
+                if (findSession == null || findSessionPath != path) {
+                    findSession?.close()
+                    findSession = PdfFindSession(path)
+                    findSessionPath = path
                 }
-
+                val matches = findSession?.findAll(query) ?: emptyList()
                 runOnUiThread { result.success(matches) }
             } catch (error: Exception) {
-                Log.e(TAG, "Search failed in $path", error)
+                Log.e(TAG, "Find failed in $path", error)
+                findSession = null
+                findSessionPath = null
                 runOnUiThread {
                     result.error(
-                        "SEARCH_FAILED",
+                        "FIND_FAILED",
                         error.message ?: "Could not search this PDF.",
-                        null
+                        null,
                     )
-                }
-            } finally {
-                try {
-                    document?.close()
-                } catch (error: Exception) {
-                    Log.w(TAG, "Could not close document after search", error)
                 }
             }
         }.start()
