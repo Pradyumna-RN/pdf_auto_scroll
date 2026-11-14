@@ -15,7 +15,7 @@ class Palette {
 
   static const Palette defaults = Palette(
     tan: Color(0xFFE6D5B7),
-    navy: Color(0xFF0000FF), // DIAGNOSTIC — temporarily pure blue
+    navy: Color(0xFF1E223D),
     amber: Color(0xFFFFA649),
   );
 
@@ -47,38 +47,20 @@ class Palette {
 
 enum PaletteSlot { tan, navy, amber }
 
-enum StatusBarFollow { surface, panels, accent }
-
 class PaletteController extends ChangeNotifier {
   static const String _tanKey = 'palette_tan';
   static const String _navyKey = 'palette_navy';
   static const String _amberKey = 'palette_amber';
-  static const String _statusBarKey = 'palette_statusbar';
 
   Palette _palette = Palette.defaults;
-  StatusBarFollow _follow = StatusBarFollow.surface;
   Timer? _persistTimer;
   Palette get palette => _palette;
   Color get tan => _palette.tan;
   Color get navy => _palette.navy;
   Color get amber => _palette.amber;
 
-  /// Which color the system bars follow. Defaults to the dominant
-  /// surface so the bar blends into whatever the user picked.
-  StatusBarFollow get follow => _follow;
-
-  Color get statusBarColor => switch (_follow) {
-    StatusBarFollow.surface => _palette.tan,
-    StatusBarFollow.panels => _palette.navy,
-    StatusBarFollow.accent => _palette.amber,
-  };
-
-  Future<void> setFollow(StatusBarFollow follow) async {
-    _follow = follow;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_statusBarKey, follow.name);
-  }
+  /// The system bars follow the Panels (navy) slot.
+  Color get statusBarColor => _palette.navy;
 
   /// Parses `#RRGGBB` or `RRGGBB` (case-insensitive). Returns null if invalid.
   static Color? parseHex(String input) {
@@ -105,11 +87,6 @@ class PaletteController extends ChangeNotifier {
       final amber =
           parseHex(prefs.getString(_amberKey) ?? '') ?? Palette.defaults.amber;
       _palette = Palette(tan: tan, navy: navy, amber: amber);
-      final statusBar = prefs.getString(_statusBarKey);
-      _follow = StatusBarFollow.values.firstWhere(
-        (value) => value.name == statusBar,
-        orElse: () => StatusBarFollow.surface,
-      );
       notifyListeners();
     } catch (_) {
       // Keep defaults if preferences are unavailable.
