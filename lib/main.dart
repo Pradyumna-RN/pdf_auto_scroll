@@ -4,50 +4,51 @@ import 'package:provider/provider.dart';
 
 import 'providers/pdf_viewer_provider.dart';
 import 'screens/home_screen.dart';
-import 'theme/app_colors.dart';
+import 'theme/palette.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => PdfViewerProvider()..initialize(),
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (_) => PdfViewerProvider()..initialize(),
+        ),
+        ChangeNotifierProvider(create: (_) => PaletteController()..load()),
+      ],
       child: const AutoScrollApp(),
     ),
   );
 }
 
-ThemeData appTheme(Brightness brightness) {
+ThemeData appTheme(Brightness brightness, Palette palette) {
   final isDark = brightness == Brightness.dark;
 
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: AppColors.amber,
+        seedColor: palette.amber,
         brightness: brightness,
       ).copyWith(
-        primary: AppColors.amber,
-        onPrimary: AppColors.navy,
-        secondary: isDark ? AppColors.tan : AppColors.navy,
-        onSecondary: isDark ? AppColors.navy : AppColors.tan,
-        tertiary: isDark ? AppColors.tan : AppColors.navy,
-        onTertiary: isDark ? AppColors.navy : AppColors.tan,
-        surface: isDark ? AppColors.navy : AppColors.tan,
+        primary: palette.amber,
+        onPrimary: palette.navy,
+        secondary: isDark ? palette.tan : palette.navy,
+        onSecondary: isDark ? palette.navy : palette.tan,
+        tertiary: isDark ? palette.tan : palette.navy,
+        onTertiary: isDark ? palette.navy : palette.tan,
+        surface: isDark ? palette.navy : palette.tan,
         surfaceContainerLowest: isDark
-            ? const Color(0xFF171B33)
-            : const Color(0xFFFFFDF7),
-        surfaceContainerLow: isDark
-            ? AppColors.navyLow
-            : const Color(0xFFFFFDF7),
-        surfaceContainer: isDark ? AppColors.navyLow : AppColors.tanLow,
-        surfaceContainerHigh: isDark ? AppColors.navyLow : AppColors.tanLow,
-        surfaceContainerHighest: isDark
-            ? AppColors.navyHigh
-            : AppColors.tanHigh,
-        onSurface: isDark ? AppColors.tan : AppColors.navy,
-        onSurfaceVariant: isDark ? AppColors.tanMuted : AppColors.onTan,
-        outline: isDark ? AppColors.outlineDark : AppColors.outlineLight,
-        outlineVariant: isDark ? AppColors.outlineDark : AppColors.tanHigh,
-        inverseSurface: isDark ? AppColors.tan : AppColors.navy,
-        onInverseSurface: isDark ? AppColors.navy : AppColors.tan,
+            ? palette.surfaceLowest
+            : palette.cardWhite,
+        surfaceContainerLow: isDark ? palette.navyLow : palette.cardWhite,
+        surfaceContainer: isDark ? palette.navyLow : palette.tanLow,
+        surfaceContainerHigh: isDark ? palette.navyLow : palette.tanLow,
+        surfaceContainerHighest: isDark ? palette.navyHigh : palette.tanHigh,
+        onSurface: isDark ? palette.tan : palette.navy,
+        onSurfaceVariant: isDark ? palette.tanMuted : palette.onTan,
+        outline: isDark ? palette.outlineDark : palette.outlineLight,
+        outlineVariant: isDark ? palette.outlineDark : palette.tanHigh,
+        inverseSurface: isDark ? palette.tan : palette.navy,
+        onInverseSurface: isDark ? palette.navy : palette.tan,
       );
 
   return ThemeData(
@@ -111,29 +112,36 @@ class AutoScrollApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Autoscroll PDF',
-      debugShowCheckedModeBanner: false,
-      theme: appTheme(Brightness.light),
-      darkTheme: appTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
-      // Paint the system bars with the active surface colour.
-      builder: (context, child) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final overlay = SystemUiOverlayStyle(
-          statusBarColor: isDark ? AppColors.navy : AppColors.tan,
-          systemNavigationBarColor: isDark ? AppColors.navy : AppColors.tan,
-          statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-          systemNavigationBarIconBrightness: isDark
-              ? Brightness.light
-              : Brightness.dark,
-        );
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overlay,
-          child: child!,
+    return Consumer<PaletteController>(
+      builder: (context, controller, _) {
+        final palette = controller.palette;
+        return MaterialApp(
+          title: 'Autoscroll PDF',
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(Brightness.light, palette),
+          darkTheme: appTheme(Brightness.dark, palette),
+          themeMode: ThemeMode.system,
+          // Paint the system bars with the active surface colour.
+          builder: (context, child) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final overlay = SystemUiOverlayStyle(
+              statusBarColor: isDark ? palette.navy : palette.tan,
+              systemNavigationBarColor: isDark ? palette.navy : palette.tan,
+              statusBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            );
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: child!,
+            );
+          },
+          home: const HomeScreen(),
         );
       },
-      home: const HomeScreen(),
     );
   }
 }

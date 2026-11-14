@@ -9,7 +9,7 @@ import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
-import '../theme/app_colors.dart';
+import '../theme/palette.dart';
 import '../widgets/pdf_search_sheet.dart';
 
 /// A continuous PDF reader with a smooth, frame-driven auto scroller.
@@ -709,6 +709,7 @@ class _BottomControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.watch<PaletteController>().palette;
 
     return Consumer<PdfViewerProvider>(
       builder: (context, provider, _) {
@@ -722,7 +723,7 @@ class _BottomControls extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           child: Material(
-            color: AppColors.navy,
+            color: palette.navy,
             borderRadius: BorderRadius.circular(30),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
@@ -746,7 +747,7 @@ class _BottomControls extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.titleMedium?.copyWith(
-                                color: AppColors.tan,
+                                color: palette.tan,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
                               ),
@@ -764,13 +765,13 @@ class _BottomControls extends StatelessWidget {
                               vertical: 9,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.tan,
+                              color: palette.tan,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
                               enabled ? '$page/${provider.pageCount}' : '–/–',
                               style: textTheme.titleSmall?.copyWith(
-                                color: AppColors.navy,
+                                color: palette.navy,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -782,8 +783,8 @@ class _BottomControls extends StatelessWidget {
                         onPressed: enabled ? onRestart : null,
                         tooltip: 'Back to first page',
                         icon: const Icon(Icons.vertical_align_top_rounded),
-                        color: AppColors.tan,
-                        disabledColor: AppColors.tanMuted,
+                        color: palette.tan,
+                        disabledColor: palette.tanMuted,
                       ),
                     ],
                   ),
@@ -804,21 +805,21 @@ class _BottomControls extends StatelessWidget {
                         Text(
                           'Slower',
                           style: textTheme.labelLarge?.copyWith(
-                            color: AppColors.tanMuted,
+                            color: palette.tanMuted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
                           provider.speedLabel,
                           style: textTheme.labelLarge?.copyWith(
-                            color: AppColors.amber,
+                            color: palette.amber,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         Text(
                           'Faster',
                           style: textTheme.labelLarge?.copyWith(
-                            color: AppColors.tanMuted,
+                            color: palette.tanMuted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -850,11 +851,13 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.watch<PaletteController>().palette;
+
     return SizedBox(
       width: 60,
       height: 60,
       child: Material(
-        color: enabled ? AppColors.amber : AppColors.navyHigh,
+        color: enabled ? palette.amber : palette.navyHigh,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -862,7 +865,7 @@ class _PlayButton extends StatelessWidget {
           child: Icon(
             running ? Icons.pause_rounded : Icons.play_arrow_rounded,
             size: 28,
-            color: enabled ? AppColors.navy : AppColors.tanMuted,
+            color: enabled ? palette.navy : palette.tanMuted,
           ),
         ),
       ),

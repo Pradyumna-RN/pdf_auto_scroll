@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
-import '../theme/app_colors.dart';
+import '../theme/palette.dart';
+import '../widgets/palette_sheet.dart';
 import 'pdf_viewer_screen.dart';
 
 /// Landing screen: recent document, open action and reading controls.
@@ -82,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.watch<PaletteController>().palette;
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -91,17 +93,22 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Row(
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Icon(
-                    Icons.auto_stories_rounded,
-                    color: colorScheme.onPrimary,
-                    size: 26,
+                // Double-tap the logo to open the hidden palette menu.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: () => showPaletteSheet(context),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary,
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Icon(
+                      Icons.auto_stories_rounded,
+                      color: colorScheme.onPrimary,
+                      size: 26,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -174,11 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Icon(
-                  Icons.bolt_rounded,
-                  size: 18,
-                  color: AppColors.amber,
-                ),
+                Icon(Icons.bolt_rounded, size: 18, color: palette.amber),
               ],
             ),
             const SizedBox(height: 10),

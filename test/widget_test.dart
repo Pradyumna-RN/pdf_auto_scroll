@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:auto_scroll/main.dart';
 import 'package:auto_scroll/providers/pdf_viewer_provider.dart';
+import 'package:auto_scroll/theme/palette.dart';
 
 void main() {
   testWidgets('home screen shows open action and reading controls', (
@@ -13,8 +14,13 @@ void main() {
     final provider = PdfViewerProvider();
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<PdfViewerProvider>.value(
-        value: provider,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<PdfViewerProvider>.value(value: provider),
+          ChangeNotifierProvider<PaletteController>(
+            create: (_) => PaletteController()..load(),
+          ),
+        ],
         child: const AutoScrollApp(),
       ),
     );
