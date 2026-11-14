@@ -237,14 +237,14 @@ class _PdfSearchSheetState extends State<PdfSearchSheet> {
                   height: 38,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(alpha: 0.10),
+                    color: colorScheme.primary,
                     borderRadius: BorderRadius.circular(11),
                   ),
                   child: Text(
                     '${result.page}',
                     style: textTheme.labelMedium?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w700,
+                      color: colorScheme.onPrimary,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),

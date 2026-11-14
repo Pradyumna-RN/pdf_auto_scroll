@@ -163,11 +163,22 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 28),
-            Text(
-              'Reading controls',
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+            Row(
+              children: [
+                Text(
+                  'Reading controls',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.bolt_rounded,
+                  size: 18,
+                  color: colorScheme.secondary,
+                ),
+              ],
             ),
             const SizedBox(height: 10),
             const _SpeedCard(),
@@ -200,7 +211,7 @@ class _RecentCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Row(
@@ -209,13 +220,13 @@ class _RecentCard extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.10),
+              color: colorScheme.primary,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(
               Icons.picture_as_pdf_rounded,
               size: 24,
-              color: colorScheme.primary,
+              color: colorScheme.onPrimary,
             ),
           ),
           const SizedBox(width: 14),
@@ -270,9 +281,8 @@ class _SpeedCard extends StatelessWidget {
         return Container(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: colorScheme.outlineVariant),
+            color: colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(22),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,7 +293,8 @@ class _SpeedCard extends StatelessWidget {
                     'Speed',
                     style: textTheme.labelLarge?.copyWith(
                       color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
                     ),
                   ),
                   const Spacer(),
@@ -291,7 +302,7 @@ class _SpeedCard extends StatelessWidget {
                     '${provider.speedLabel}  ·  ${provider.paceLabel}',
                     style: textTheme.labelMedium?.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],

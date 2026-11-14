@@ -544,12 +544,8 @@ class _TopBar extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.94),
-        border: Border(
-          bottom: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.4),
-          ),
-        ),
+        color: colorScheme.surface,
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
       ),
       padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
       child: Column(
@@ -644,149 +640,181 @@ class _BottomControls extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Consumer<PdfViewerProvider>(
-        builder: (context, provider, _) {
-          final enabled = provider.hasDocument && !provider.isLoading;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  IconButton.filledTonal(
-                    onPressed: enabled ? onRestart : null,
-                    tooltip: 'Back to first page',
-                    icon: const Icon(Icons.vertical_align_top_rounded),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SizedBox(
-                      height: 54,
-                      child: FilledButton.icon(
-                        onPressed: enabled ? provider.toggle : null,
-                        icon: Icon(
-                          provider.isRunning
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 26,
-                        ),
-                        label: Text(
-                          provider.isRunning ? 'Pause' : 'Start',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
+    return Consumer<PdfViewerProvider>(
+      builder: (context, provider, _) {
+        final enabled = provider.hasDocument && !provider.isLoading;
+        final state = !enabled
+            ? 'No document'
+            : provider.isRunning
+            ? 'Reading'
+            : 'Paused';
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    _PlayButton(
+                      running: provider.isRunning,
+                      enabled: enabled,
+                      onTap: provider.toggle,
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  ValueListenableBuilder<int>(
-                    valueListenable: currentPage,
-                    builder: (context, page, _) {
-                      return Container(
-                        constraints: const BoxConstraints(minWidth: 74),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: colorScheme.outlineVariant.withValues(
-                              alpha: 0.5,
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
                             ),
                           ),
-                        ),
-                        child: Text(
-                          enabled ? '$page / ${provider.pageCount}' : '– / –',
-                          textAlign: TextAlign.center,
-                          style: textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                          const SizedBox(height: 3),
+                          Text(
+                            '${provider.speedLabel}  ·  ${provider.paceLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelLarge?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Text(
-                    'Speed',
-                    style: textTheme.labelLarge?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${provider.speedLabel}  ·  ${provider.paceLabel}',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              Slider(
-                value: provider.speed,
-                min: PdfViewerProvider.minSpeed,
-                max: PdfViewerProvider.maxSpeed,
-                divisions: 75,
-                label: provider.speedLabel,
-                onChanged: enabled ? provider.setSpeed : null,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Slower',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                        ],
                       ),
                     ),
-                    Text(
-                      '1.0× = 1 min per page',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.8,
-                        ),
-                      ),
+                    const SizedBox(width: 8),
+                    ValueListenableBuilder<int>(
+                      valueListenable: currentPage,
+                      builder: (context, page, _) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            enabled ? '$page/${provider.pageCount}' : '–/–',
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    Text(
-                      'Faster',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                    const SizedBox(width: 2),
+                    IconButton(
+                      onPressed: enabled ? onRestart : null,
+                      tooltip: 'Back to first page',
+                      icon: const Icon(Icons.vertical_align_top_rounded),
                     ),
                   ],
                 ),
-              ),
-            ],
-          );
-        },
+                const SizedBox(height: 4),
+                Slider(
+                  value: provider.speed,
+                  min: PdfViewerProvider.minSpeed,
+                  max: PdfViewerProvider.maxSpeed,
+                  divisions: 75,
+                  label: provider.speedLabel,
+                  onChanged: enabled ? provider.setSpeed : null,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Slower',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        provider.speedLabel,
+                        style: textTheme.labelLarge?.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Faster',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The one primary control in the reader: a solid circle that never carries a
+/// shadow. Its icon swaps with the state.
+class _PlayButton extends StatelessWidget {
+  const _PlayButton({
+    required this.running,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final bool running;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return SizedBox(
+      width: 60,
+      height: 60,
+      child: Material(
+        color: enabled
+            ? colorScheme.primary
+            : colorScheme.surfaceContainerHighest,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          child: Icon(
+            running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            size: 28,
+            color: enabled
+                ? colorScheme.onPrimary
+                : colorScheme.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }
 }
+
+// -----------------------------------------------------------------------------
+// Side page scrubber
+// -----------------------------------------------------------------------------
 
 class _PageScrubber extends StatefulWidget {
   const _PageScrubber({
@@ -938,22 +966,15 @@ class _PageScrubberState extends State<_PageScrubber> {
                 height: thumbHeight,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(alpha: 0.9),
+                    color: colorScheme.primary,
                     borderRadius: BorderRadius.circular(8),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colorScheme.primary.withValues(alpha: 0.35),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
                   child: Center(
                     child: Container(
                       width: 3,
                       height: 18,
                       decoration: BoxDecoration(
-                        color: colorScheme.onPrimary.withValues(alpha: 0.65),
+                        color: colorScheme.onPrimary.withValues(alpha: 0.75),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -973,13 +994,6 @@ class _PageScrubberState extends State<_PageScrubber> {
                     decoration: BoxDecoration(
                       color: colorScheme.inverseSurface,
                       borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
                     ),
                     child: Text(
                       '${widget.currentPage.value} / ${widget.pageCount}',
@@ -1023,13 +1037,9 @@ class _PdfPageView extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(3),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(
+          color: const Color(0xFF14102E).withValues(alpha: 0.08),
+        ),
       ),
       child: document == null
           ? const SizedBox.expand()
