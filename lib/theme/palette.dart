@@ -15,7 +15,7 @@ class Palette {
 
   static const Palette defaults = Palette(
     tan: Color(0xFFE6D5B7),
-    navy: Color(0xFF1E223D),
+    navy: Color(0xFF0000FF), // DIAGNOSTIC — temporarily pure blue
     amber: Color(0xFFFFA649),
   );
 
