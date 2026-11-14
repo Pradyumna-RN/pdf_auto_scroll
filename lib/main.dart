@@ -8,6 +8,10 @@ import 'theme/palette.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Opt into edge-to-edge so Flutter reports the system bar insets to us.
+  // Otherwise Android fills the status bar from XML and our overlay is never
+  // shown.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(
     MultiProvider(
       providers: [
