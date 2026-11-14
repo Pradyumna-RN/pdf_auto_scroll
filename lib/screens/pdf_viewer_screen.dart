@@ -752,6 +752,16 @@ class _BottomControls extends StatelessWidget {
                                 letterSpacing: -0.3,
                               ),
                             ),
+                            const SizedBox(height: 3),
+                            Text(
+                              provider.paceLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelLarge?.copyWith(
+                                color: palette.tanMuted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ],
                         ),
                       ),
