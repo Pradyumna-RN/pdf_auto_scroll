@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Keep the screen awake during hands-free auto-scroll -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:label="Autoscroll"
         android:name="${applicationName}"

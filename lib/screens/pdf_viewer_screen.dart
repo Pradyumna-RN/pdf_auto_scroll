@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/pdf_viewer_provider.dart';
 import '../services/pdf_search_service.dart';
@@ -98,6 +99,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   @override
   void dispose() {
+    unawaited(WakelockPlus.disable().catchError((_) {}));
     unawaited(PdfSearchService.instance.clearFindCache());
     _findDebounce?.cancel();
     _findController.dispose();
@@ -136,6 +138,12 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
     final shouldRun =
         _provider.isRunning && _provider.hasDocument && !_provider.isLoading;
+    if (shouldRun) {
+      // Keep the screen awake during hands-free reading.
+      unawaited(WakelockPlus.enable().catchError((_) {}));
+    } else {
+      unawaited(WakelockPlus.disable().catchError((_) {}));
+    }
     if (shouldRun && !_ticker.isActive) {
       // If a previous run finished at the end, start over from the top.
       if (_scrollController.hasClients) {
