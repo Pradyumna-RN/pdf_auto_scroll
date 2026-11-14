@@ -357,15 +357,20 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
     var t = pan + focal * (1 - ratio) + _liveTranslation * ratio;
 
-    // Boundary constraints: never let the document leave the viewport.
+    // Boundary constraints: the document may overshoot a little during the
+    // gesture (rubber band, like Google Drive) but never leaves the viewport
+    // for good — the exact clamp is applied when the fingers lift.
     final viewport = MediaQuery.sizeOf(context);
+    const overscroll = 120.0;
     final liveWidth = _layoutExtentWidth * k;
     final liveHeight = _contentExtent * k;
-    final minTx = liveWidth > viewport.width ? viewport.width - liveWidth : 0.0;
+    final minTx = liveWidth > viewport.width
+        ? viewport.width - liveWidth - overscroll
+        : -overscroll;
     final minTy = liveHeight > viewport.height
-        ? viewport.height - liveHeight
-        : 0.0;
-    t = Offset(t.dx.clamp(minTx, 0.0), t.dy.clamp(minTy, 0.0));
+        ? viewport.height - liveHeight - overscroll
+        : -overscroll;
+    t = Offset(t.dx.clamp(minTx, overscroll), t.dy.clamp(minTy, overscroll));
 
     if ((k - _liveScale).abs() < 0.0001 &&
         (t - _liveTranslation).distance < 0.1) {

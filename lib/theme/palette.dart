@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -52,6 +53,7 @@ class PaletteController extends ChangeNotifier {
   static const String _amberKey = 'palette_amber';
 
   Palette _palette = Palette.defaults;
+  Timer? _persistTimer;
   Palette get palette => _palette;
   Color get tan => _palette.tan;
   Color get navy => _palette.navy;
@@ -88,7 +90,9 @@ class PaletteController extends ChangeNotifier {
     }
   }
 
-  Future<void> setColor(PaletteSlot slot, Color color) async {
+  /// Applies immediately but batches the actual write via a short debounce,
+  /// so dragging a color wheel doesn't hit SharedPreferences every frame.
+  void setColor(PaletteSlot slot, Color color) {
     final next = switch (slot) {
       PaletteSlot.tan => Palette(tan: color, navy: navy, amber: amber),
       PaletteSlot.navy => Palette(tan: tan, navy: color, amber: amber),
@@ -96,12 +100,21 @@ class PaletteController extends ChangeNotifier {
     };
     _palette = next;
     notifyListeners();
+    _schedulePersist();
+  }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyFor(slot), toHex(color));
+  void _schedulePersist() {
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 250), () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_tanKey, toHex(tan));
+      await prefs.setString(_navyKey, toHex(navy));
+      await prefs.setString(_amberKey, toHex(amber));
+    });
   }
 
   Future<void> reset() async {
+    _persistTimer?.cancel();
     _palette = Palette.defaults;
     notifyListeners();
 
@@ -110,10 +123,4 @@ class PaletteController extends ChangeNotifier {
     await prefs.remove(_navyKey);
     await prefs.remove(_amberKey);
   }
-
-  static String _keyFor(PaletteSlot slot) => switch (slot) {
-    PaletteSlot.tan => _tanKey,
-    PaletteSlot.navy => _navyKey,
-    PaletteSlot.amber => _amberKey,
-  };
 }

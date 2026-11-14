@@ -136,7 +136,8 @@ class AutoScrollApp extends StatelessWidget {
               systemNavigationBarIconBrightness: bright,
               systemNavigationBarContrastEnforced: false,
             );
-            final padding = MediaQuery.paddingOf(context);
+            // viewPadding stays correct while the keyboard is up.
+            final padding = MediaQuery.viewPaddingOf(context);
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: overlay,
               child: Stack(
