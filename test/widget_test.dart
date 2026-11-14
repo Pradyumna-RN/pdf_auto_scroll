@@ -26,7 +26,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Autoscroll PDF'), findsOneWidget);
+    expect(find.text('Autoscroll'), findsOneWidget);
     expect(find.text('Open PDF'), findsOneWidget);
     expect(find.text('Reading controls'), findsOneWidget);
     expect(find.text('No recent document'), findsOneWidget);

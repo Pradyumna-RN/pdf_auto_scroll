@@ -93,6 +93,8 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Row(
               children: [
+                // Nudged right a touch so the tile reads as aligned.
+                const SizedBox(width: 12),
                 // Double-tap the logo to open the hidden palette menu.
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -117,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Autoscroll PDF',
+                        'Autoscroll',
                         style: textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),

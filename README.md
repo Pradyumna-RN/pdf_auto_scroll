@@ -1,4 +1,4 @@
-# Autoscroll PDF
+# Autoscroll
 
 A distraction-free Android PDF reader with hands-free, frame-accurate auto-scrolling.
 

@@ -116,7 +116,7 @@ class AutoScrollApp extends StatelessWidget {
       builder: (context, controller, _) {
         final palette = controller.palette;
         return MaterialApp(
-          title: 'Autoscroll PDF',
+          title: 'Autoscroll',
           debugShowCheckedModeBanner: false,
           theme: appTheme(Brightness.light, palette),
           darkTheme: appTheme(Brightness.dark, palette),
