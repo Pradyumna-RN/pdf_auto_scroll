@@ -199,40 +199,68 @@ class _PaletteSheetState extends State<PaletteSheet> {
     required Color background,
     required Color foreground,
     required String label,
+    required PaletteSlot slot,
   }) {
+    final scheme = Theme.of(context).colorScheme;
+    final isActive = _slot == slot;
+
     return Expanded(
-      child: Container(
-        height: 76,
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.bottomLeft,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Text(
-              'Aa',
-              style: TextStyle(
-                color: foreground,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                height: 1,
-              ),
+      child: GestureDetector(
+        key: ValueKey('swatch-$slot'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _selectSlot(slot),
+        child: Container(
+          height: 76,
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isActive ? scheme.primary : Colors.transparent,
+              width: 3,
             ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: foreground,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.2,
+          ),
+          padding: const EdgeInsets.all(12),
+          alignment: Alignment.bottomLeft,
+          child: Stack(
+            alignment: Alignment.topRight,
+            children: [
+              Positioned(
+                top: 2,
+                left: 0,
+                child: Text(
+                  'Aa',
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                  ),
+                ),
               ),
-            ),
-          ],
+              if (isActive)
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: foreground,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.check_rounded, size: 18, color: background),
+                ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -315,59 +343,6 @@ class _PaletteSheetState extends State<PaletteSheet> {
     );
   }
 
-  Widget _slotChip(PaletteSlot slot) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final palette = context.watch<PaletteController>().palette;
-    final active = _slot == slot;
-    final color = _colorOf(slot, palette);
-
-    const labels = {
-      PaletteSlot.tan: 'Surface',
-      PaletteSlot.navy: 'Panels',
-      PaletteSlot.amber: 'Accent',
-    };
-
-    return GestureDetector(
-      key: ValueKey('slot-$slot'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _selectSlot(slot),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
-        decoration: BoxDecoration(
-          color: active ? color.withValues(alpha: 0.20) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? color : scheme.outlineVariant,
-            width: active ? 2 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 16,
-              height: 16,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: scheme.outline, width: 1),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              labels[slot]!,
-              style: textTheme.labelMedium?.copyWith(
-                color: active ? scheme.onSurface : scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -421,7 +396,7 @@ class _PaletteSheetState extends State<PaletteSheet> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                // Live palette preview.
+                // Slot selector: tap a big swatch to edit it with the wheel.
                 ClipRRect(
                   borderRadius: BorderRadius.circular(18),
                   child: Row(
@@ -430,32 +405,24 @@ class _PaletteSheetState extends State<PaletteSheet> {
                         background: palette.tan,
                         foreground: palette.navy,
                         label: 'Surface',
+                        slot: PaletteSlot.tan,
                       ),
                       const SizedBox(width: 6),
                       _swatch(
                         background: palette.navy,
                         foreground: palette.tan,
                         label: 'Panels',
+                        slot: PaletteSlot.navy,
                       ),
                       const SizedBox(width: 6),
                       _swatch(
                         background: palette.amber,
                         foreground: palette.navy,
                         label: 'Accent',
+                        slot: PaletteSlot.amber,
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-                // Slot selector: choose which of the three colors to edit.
-                Row(
-                  children: [
-                    for (final slot in PaletteSlot.values)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _slotChip(slot),
-                      ),
-                  ],
                 ),
                 const SizedBox(height: 10),
                 Center(
