@@ -18,6 +18,16 @@ Future<void> showPaletteSheet(BuildContext context) {
   );
 }
 
+/// Ready-made trios users can apply with one tap.
+const List<(String name, int surface, int panel, int accent)> _presets = [
+  ('Amber Dusk', 0xE6D5B7, 0x1E223D, 0xFFA649),
+  ('Sunset', 0xF2E3D5, 0x2A1A33, 0xFF6B35),
+  ('Forest', 0xE8E7D6, 0x1F2E26, 0xE76F51),
+  ('Ocean', 0xE7ECF5, 0x12324A, 0x2EC4B6),
+  ('Berry', 0xF5E7EE, 0x331B2E, 0xF72585),
+  ('Slate', 0xECECE9, 0x212128, 0xF9844A),
+];
+
 class PaletteSheet extends StatefulWidget {
   const PaletteSheet({super.key});
 
@@ -62,6 +72,76 @@ class _PaletteSheetState extends State<PaletteSheet> {
     if (color != null) {
       context.read<PaletteController>().setColor(slot, color);
     }
+  }
+
+  Future<void> _applyPreset((String, int, int, int) preset) async {
+    final (_, surface, panel, accent) = preset;
+    final controller = context.read<PaletteController>();
+    await controller.setColor(PaletteSlot.tan, Color(0xFF000000 | surface));
+    await controller.setColor(PaletteSlot.navy, Color(0xFF000000 | panel));
+    await controller.setColor(PaletteSlot.amber, Color(0xFF000000 | accent));
+    _surface.text = PaletteController.toHex(Color(0xFF000000 | surface));
+    _panel.text = PaletteController.toHex(Color(0xFF000000 | panel));
+    _accent.text = PaletteController.toHex(Color(0xFF000000 | accent));
+    setState(() {
+      for (final slot in _invalid.keys) {
+        _invalid[slot] = false;
+      }
+    });
+  }
+
+  Widget _presetTile((String, int, int, int) preset) {
+    final (name, surface, panel, accent) = preset;
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _applyPreset(preset),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(
+                width: 64,
+                height: 64,
+                child: Column(
+                  children: [
+                    ColoredBox(
+                      color: Color(0xFF000000 | surface),
+                      child: const SizedBox(width: 64, height: 32),
+                    ),
+                    ColoredBox(
+                      color: Color(0xFF000000 | panel),
+                      child: const SizedBox(width: 64, height: 19),
+                    ),
+                    ColoredBox(
+                      color: Color(0xFF000000 | accent),
+                      child: const SizedBox(width: 64, height: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: 64,
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _reset() async {
@@ -234,7 +314,26 @@ class _PaletteSheetState extends State<PaletteSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+              Text(
+                'Presets',
+                style: textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: Row(
+                  children: [
+                    for (final preset in _presets) _presetTile(preset),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 2),
               _field(
                 label: 'Surface',
                 controller: _surface,

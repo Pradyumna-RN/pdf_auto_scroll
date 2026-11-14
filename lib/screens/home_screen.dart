@@ -94,7 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(
               children: [
                 // Nudged right a touch so the tile reads as aligned.
-                const SizedBox(width: 12),
+                const SizedBox(width: 6),
                 // Double-tap the logo to open the hidden palette menu.
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,

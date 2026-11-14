@@ -327,14 +327,28 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     if (_activePointers.length != 2 || _pinchStartDistance <= 0) return;
 
     final pointers = _activePointers.values.toList();
+    final focal = (pointers[0] + pointers[1]) / 2;
     final distance = (pointers[0] - pointers[1]).distance;
+    final oldZoom = _zoom;
     final next = (_pinchStartZoom * distance / _pinchStartDistance).clamp(
       _minZoom,
       _maxZoom,
     );
-    if ((next - _zoom).abs() < 0.01) return;
+    if ((next - oldZoom).abs() < 0.01) return;
+
+    final ratio = next / oldZoom;
+    final scrollX = _hScrollController.hasClients
+        ? _hScrollController.position.pixels
+        : 0.0;
+    final scrollY = _scrollController.hasClients
+        ? _scrollController.position.pixels
+        : 0.0;
+    // Keep the point under the fingers stationary while scaling.
+    final targetX = (scrollX + focal.dx) * ratio - focal.dx;
+    final targetY = (scrollY + focal.dy) * ratio - focal.dy;
+
     setState(() => _zoom = next);
-    _clampHorizontalOverflow();
+    _jumpAfterZoom(targetX, targetY);
   }
 
   void _handlePointerEnd(PointerEvent event) {
@@ -344,12 +358,16 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     }
   }
 
-  void _clampHorizontalOverflow() {
+  void _jumpAfterZoom(double targetX, double targetY) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_hScrollController.hasClients) return;
-      final position = _hScrollController.position;
-      if (position.pixels > position.maxScrollExtent) {
-        _hScrollController.jumpTo(position.maxScrollExtent);
+      if (!mounted) return;
+      if (_hScrollController.hasClients) {
+        final maxX = _hScrollController.position.maxScrollExtent;
+        _hScrollController.jumpTo(targetX.clamp(0.0, maxX));
+      }
+      if (_scrollController.hasClients) {
+        final maxY = _scrollController.position.maxScrollExtent;
+        _scrollController.jumpTo(targetY.clamp(0.0, maxY));
       }
     });
   }
