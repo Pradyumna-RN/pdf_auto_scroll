@@ -1,0 +1,1200 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:pdfx/pdfx.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/pdf_viewer_provider.dart';
+import '../widgets/pdf_search_sheet.dart';
+
+/// A continuous PDF reader with a smooth, frame-driven auto scroller.
+///
+/// The scroller advances the scroll offset by a tiny amount on every frame
+/// using the real elapsed time, so the motion is perfectly even instead of
+/// being a chain of start/stop animations. At the default speed (1.0x) one
+/// full page takes exactly 60 seconds.
+class PdfViewerScreen extends StatefulWidget {
+  const PdfViewerScreen({super.key, this.initialPath});
+
+  /// Optional PDF to open when this screen appears (used by the home screen).
+  final String? initialPath;
+
+  @override
+  State<PdfViewerScreen> createState() => _PdfViewerScreenState();
+}
+
+class _PdfViewerScreenState extends State<PdfViewerScreen>
+    with SingleTickerProviderStateMixin {
+  static const double _horizontalPadding = 16;
+  static const double _topPadding = 92;
+  static const double _pageGap = 16;
+
+  late final PdfViewerProvider _provider;
+  late final ScrollController _scrollController;
+  late final Ticker _ticker;
+
+  final ValueNotifier<int> _currentPage = ValueNotifier<int>(1);
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0);
+
+  Duration? _lastTick;
+  int _seenRevision = 0;
+  bool _controlsVisible = true;
+
+  // Page layout (recomputed only when the document or width changes).
+  double? _layoutWidth;
+  int _layoutRevision = -1;
+  List<double> _pageHeights = const <double>[];
+  List<double> _pageTops = const <double>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _provider = context.read<PdfViewerProvider>();
+    _seenRevision = _provider.documentRevision;
+    _scrollController = ScrollController()..addListener(_handleScroll);
+    _ticker = createTicker(_onTick);
+    _provider.addListener(_handleProviderChanged);
+
+    final initialPath = widget.initialPath;
+    if (initialPath != null &&
+        (!_provider.hasDocument || _provider.filePath != initialPath)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _provider.openFile(initialPath);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _provider.removeListener(_handleProviderChanged);
+    _ticker.dispose();
+    _scrollController.dispose();
+    _currentPage.dispose();
+    _progress.dispose();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auto scroll engine
+  // ---------------------------------------------------------------------------
+
+  void _handleProviderChanged() {
+    if (_provider.documentRevision != _seenRevision) {
+      _seenRevision = _provider.documentRevision;
+      _lastTick = null;
+      _currentPage.value = 1;
+      _progress.value = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
+
+    final shouldRun =
+        _provider.isRunning && _provider.hasDocument && !_provider.isLoading;
+    if (shouldRun && !_ticker.isActive) {
+      // If a previous run finished at the end, start over from the top.
+      if (_scrollController.hasClients) {
+        final position = _scrollController.position;
+        if (position.pixels >= position.maxScrollExtent - 0.5) {
+          _scrollController.jumpTo(0);
+        }
+      }
+      _ticker.muted = false;
+      _lastTick = null;
+      _ticker.start();
+    } else if (!shouldRun && _ticker.isActive) {
+      _lastTick = null;
+      _ticker.stop();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    // Skip the very first tick: it only establishes the time reference.
+    final previous = _lastTick;
+    _lastTick = elapsed;
+    if (previous == null || _ticker.muted) return;
+
+    if (!_scrollController.hasClients || _pageHeights.isEmpty) return;
+
+    var dt = (elapsed - previous).inMicroseconds / 1000000.0;
+    if (dt <= 0) return;
+    // Guard against a huge jump after the app was paused/resumed.
+    if (dt > 0.1) dt = 0.1;
+
+    final position = _scrollController.position;
+    final pageIndex = _pageAt(position.pixels + position.viewportDimension / 2);
+    final pageHeight = _pageHeights[pageIndex];
+    final pixelsPerSecond = pageHeight / _provider.secondsPerPage;
+    final next = position.pixels + pixelsPerSecond * dt;
+
+    if (next >= position.maxScrollExtent) {
+      _scrollController.jumpTo(position.maxScrollExtent);
+      _provider.stop();
+      return;
+    }
+    _scrollController.jumpTo(next);
+  }
+
+  int _pageAt(double offset) {
+    if (_pageTops.isEmpty) return 0;
+    var low = 0;
+    var high = _pageTops.length - 1;
+    while (low < high) {
+      final mid = (low + high + 1) >> 1;
+      if (_pageTops[mid] <= offset) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return low;
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients || _pageHeights.isEmpty) return;
+    final position = _scrollController.position;
+    final index = _pageAt(position.pixels + position.viewportDimension / 2);
+    final page = (index + 1).clamp(1, _provider.pageCount);
+    if (_currentPage.value != page) _currentPage.value = page;
+
+    final max = position.maxScrollExtent;
+    _progress.value = max <= 0 ? 0 : (position.pixels / max).clamp(0.0, 1.0);
+  }
+
+  void _restart() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.jumpTo(0);
+    _currentPage.value = 1;
+    _progress.value = 0;
+  }
+
+  void _setScrubbing(bool scrubbing) {
+    _ticker.muted = scrubbing;
+    if (!scrubbing) _lastTick = null;
+  }
+
+  void _goToPage(int page) {
+    if (_pageTops.isEmpty || !_scrollController.hasClients) return;
+    final index = (page - 1).clamp(0, _pageTops.length - 1);
+    final position = _scrollController.position;
+    final target = (_pageTops[index] - _topPadding).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
+    _scrollController.jumpTo(target);
+    _currentPage.value = index + 1;
+  }
+
+  Future<void> _openSearch() async {
+    final path = _provider.filePath;
+    if (path == null) return;
+    _provider.stop();
+
+    final page = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final media = MediaQuery.of(context);
+        final available =
+            media.size.height -
+            media.viewInsets.bottom -
+            media.padding.top -
+            16;
+        return Padding(
+          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+          child: SizedBox(
+            height: available.clamp(280.0, 720.0),
+            child: PdfSearchSheet(path: path),
+          ),
+        );
+      },
+    );
+
+    if (page != null && mounted) _goToPage(page);
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    // Pause the engine while the reader drags the page, then pick up again
+    // from exactly where they left it.
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _ticker.muted = true;
+    } else if (notification is ScrollEndNotification) {
+      _ticker.muted = false;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      _lastTick = null;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layout helpers
+  // ---------------------------------------------------------------------------
+
+  void _ensureLayout(double contentWidth) {
+    if (_layoutWidth == contentWidth &&
+        _layoutRevision == _provider.documentRevision) {
+      return;
+    }
+    final aspects = _provider.aspectRatios;
+    final heights = List<double>.generate(aspects.length, (index) {
+      final aspect = aspects[index].clamp(0.2, 5.0).toDouble();
+      return contentWidth / aspect;
+    });
+    final tops = <double>[];
+    var y = _topPadding;
+    for (final height in heights) {
+      tops.add(y);
+      y += height + _pageGap;
+    }
+    _layoutWidth = contentWidth;
+    _layoutRevision = _provider.documentRevision;
+    _pageHeights = heights;
+    _pageTops = tops;
+  }
+
+  // ---------------------------------------------------------------------------
+  // File picking
+  // ---------------------------------------------------------------------------
+
+  Future<void> _pickFile() async {
+    try {
+      final result = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const <String>['pdf'],
+      );
+      final path = result?.path;
+      if (path == null) return;
+      _provider.stop();
+      await _provider.openFile(path);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open the file picker: $error')),
+      );
+    }
+  }
+
+  void _toggleControls() {
+    if (!_provider.hasDocument) return;
+    setState(() => _controlsVisible = !_controlsVisible);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      backgroundColor: colorScheme.surface,
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControls,
+                child: Selector<PdfViewerProvider, _DocumentState>(
+                  selector: (_, provider) => _DocumentState(
+                    isLoading: provider.isLoading,
+                    hasDocument: provider.hasDocument,
+                    errorMessage: provider.errorMessage,
+                    revision: provider.documentRevision,
+                  ),
+                  builder: (context, state, _) => _buildBody(context, state),
+                ),
+              ),
+            ),
+
+            // Top bar
+            Align(
+              alignment: Alignment.topCenter,
+              child: _Chrome(
+                visible: _controlsVisible,
+                fromTop: true,
+                child: _TopBar(
+                  onBack: () => Navigator.of(context).maybePop(),
+                  onSearch: _openSearch,
+                  progress: _progress,
+                ),
+              ),
+            ),
+
+            // Bottom controls
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, showControls, _) {
+                  return _Chrome(
+                    visible: _controlsVisible && showControls,
+                    fromTop: false,
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.only(bottom: 8),
+                      child: _BottomControls(
+                        currentPage: _currentPage,
+                        onRestart: _restart,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            // Side scrollbar: grab the thumb to scrub through the document.
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              top: _controlsVisible ? 92 : 16,
+              bottom: _controlsVisible ? 210 : 24,
+              right: 0,
+              child: Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, show, _) {
+                  return IgnorePointer(
+                    ignoring: !show,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: show ? 1 : 0,
+                      child: SizedBox(
+                        width: 34,
+                        child: _PageScrubber(
+                          controller: _scrollController,
+                          currentPage: _currentPage,
+                          pageCount: _provider.pageCount,
+                          onScrubbingChanged: _setScrubbing,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, _DocumentState state) {
+    if (state.isLoading) {
+      return Consumer<PdfViewerProvider>(
+        builder: (context, provider, _) => _LoadingView(
+          fileName: provider.fileName,
+          progress: provider.preparationProgress,
+          preparedPages: provider.preparedPages,
+          totalPages: provider.totalPages,
+        ),
+      );
+    }
+    if (state.errorMessage != null) {
+      return _MessageView(
+        icon: Icons.error_outline_rounded,
+        title: 'Something went wrong',
+        message: state.errorMessage!,
+        actionLabel: 'Open another PDF',
+        onAction: _pickFile,
+      );
+    }
+    if (!state.hasDocument) {
+      return _MessageView(
+        icon: Icons.picture_as_pdf_outlined,
+        title: 'Open a PDF to start reading',
+        message:
+            'Autoscroll reads the document for you — one full page per minute at 1.0×.\n\n'
+            'Set Autoscroll PDF as your default PDF app to open files straight from any app.',
+        actionLabel: 'Choose PDF',
+        onAction: _pickFile,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentWidth = constraints.maxWidth - _horizontalPadding * 2;
+        _ensureLayout(contentWidth);
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _handleScrollNotification,
+            child: ListView.builder(
+              controller: _scrollController,
+              physics: const ClampingScrollPhysics(),
+              padding: const EdgeInsets.only(top: _topPadding, bottom: 150),
+              scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
+              itemCount: _pageHeights.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: _pageGap),
+                  child: RepaintBoundary(
+                    child: _PdfPageView(
+                      provider: _provider,
+                      index: index,
+                      width: contentWidth,
+                      height: _pageHeights[index],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Document state (used by the selector so speed changes don't rebuild pages)
+// -----------------------------------------------------------------------------
+
+class _DocumentState {
+  const _DocumentState({
+    required this.isLoading,
+    required this.hasDocument,
+    required this.errorMessage,
+    required this.revision,
+  });
+
+  final bool isLoading;
+  final bool hasDocument;
+  final String? errorMessage;
+  final int revision;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _DocumentState &&
+      other.isLoading == isLoading &&
+      other.hasDocument == hasDocument &&
+      other.errorMessage == errorMessage &&
+      other.revision == revision;
+
+  @override
+  int get hashCode =>
+      Object.hash(isLoading, hasDocument, errorMessage, revision);
+}
+
+// -----------------------------------------------------------------------------
+// Chrome fade/slide helper
+// -----------------------------------------------------------------------------
+
+class _Chrome extends StatelessWidget {
+  const _Chrome({
+    required this.visible,
+    required this.fromTop,
+    required this.child,
+  });
+
+  final bool visible;
+  final bool fromTop;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedSlide(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        offset: visible ? Offset.zero : Offset(0, fromTop ? -1.05 : 1.05),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 180),
+          opacity: visible ? 1 : 0,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Top bar
+// -----------------------------------------------------------------------------
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.onBack,
+    required this.onSearch,
+    required this.progress,
+  });
+
+  final VoidCallback onBack;
+  final VoidCallback onSearch;
+  final ValueListenable<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface.withValues(alpha: 0.94),
+        border: Border(
+          bottom: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+          ),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                onPressed: onBack,
+                tooltip: 'Back',
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              Icon(
+                Icons.picture_as_pdf_rounded,
+                size: 22,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Selector<PdfViewerProvider, ({String name, int pages})>(
+                  selector: (_, provider) =>
+                      (name: provider.fileName, pages: provider.pageCount),
+                  builder: (context, info, _) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          info.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (info.pages > 0)
+                          Text(
+                            '${info.pages} pages',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, canSearch, _) {
+                  return IconButton(
+                    onPressed: canSearch ? onSearch : null,
+                    tooltip: 'Search in PDF',
+                    icon: const Icon(Icons.search_rounded),
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ValueListenableBuilder<double>(
+            valueListenable: progress,
+            builder: (context, value, _) {
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: value,
+                  minHeight: 2.5,
+                  backgroundColor: colorScheme.primary.withValues(alpha: 0.08),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Bottom controls
+// -----------------------------------------------------------------------------
+
+class _BottomControls extends StatelessWidget {
+  const _BottomControls({required this.currentPage, required this.onRestart});
+
+  final ValueNotifier<int> currentPage;
+  final VoidCallback onRestart;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Consumer<PdfViewerProvider>(
+        builder: (context, provider, _) {
+          final enabled = provider.hasDocument && !provider.isLoading;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  IconButton.filledTonal(
+                    onPressed: enabled ? onRestart : null,
+                    tooltip: 'Back to first page',
+                    icon: const Icon(Icons.vertical_align_top_rounded),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 54,
+                      child: FilledButton.icon(
+                        onPressed: enabled ? provider.toggle : null,
+                        icon: Icon(
+                          provider.isRunning
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 26,
+                        ),
+                        label: Text(
+                          provider.isRunning ? 'Pause' : 'Start',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ValueListenableBuilder<int>(
+                    valueListenable: currentPage,
+                    builder: (context, page, _) {
+                      return Container(
+                        constraints: const BoxConstraints(minWidth: 74),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: colorScheme.outlineVariant.withValues(
+                              alpha: 0.5,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          enabled ? '$page / ${provider.pageCount}' : '– / –',
+                          textAlign: TextAlign.center,
+                          style: textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Text(
+                    'Speed',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${provider.speedLabel}  ·  ${provider.paceLabel}',
+                    style: textTheme.labelMedium?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              Slider(
+                value: provider.speed,
+                min: PdfViewerProvider.minSpeed,
+                max: PdfViewerProvider.maxSpeed,
+                divisions: 75,
+                label: provider.speedLabel,
+                onChanged: enabled ? provider.setSpeed : null,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Slower',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      '1.0× = 1 min per page',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.8,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Faster',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PageScrubber extends StatefulWidget {
+  const _PageScrubber({
+    required this.controller,
+    required this.currentPage,
+    required this.pageCount,
+    required this.onScrubbingChanged,
+  });
+
+  final ScrollController controller;
+  final ValueNotifier<int> currentPage;
+  final int pageCount;
+  final ValueChanged<bool> onScrubbingChanged;
+
+  @override
+  State<_PageScrubber> createState() => _PageScrubberState();
+}
+
+class _PageScrubberState extends State<_PageScrubber> {
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_handleScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PageScrubber oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleScroll);
+      widget.controller.addListener(_handleScroll);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleScroll);
+    super.dispose();
+  }
+
+  void _handleScroll() {
+    if (mounted) setState(() {});
+  }
+
+  void _seek(double dy, double trackHeight, double thumbHeight) {
+    if (!widget.controller.hasClients) return;
+    final position = widget.controller.position;
+    final maxExtent = position.maxScrollExtent;
+    if (maxExtent <= 0) return;
+
+    final travel = (trackHeight - thumbHeight).clamp(0.0, double.infinity);
+    if (travel <= 0) return;
+
+    final ratio = ((dy - thumbHeight / 2) / travel).clamp(0.0, 1.0);
+    position.jumpTo(ratio * maxExtent);
+  }
+
+  void _setDragging(bool value) {
+    if (!mounted || _dragging == value) return;
+    setState(() => _dragging = value);
+    widget.onScrubbingChanged(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final trackHeight = constraints.maxHeight;
+        final position = widget.controller.hasClients
+            ? widget.controller.position
+            : null;
+        final maxExtent = position?.maxScrollExtent ?? 0;
+        final viewport = position?.viewportDimension ?? 0;
+        final contentExtent = maxExtent + viewport;
+        final visibleFraction = contentExtent <= 0
+            ? 1.0
+            : (viewport / contentExtent).clamp(0.0, 1.0);
+        final thumbHeight = (trackHeight * visibleFraction).clamp(
+          44.0,
+          trackHeight,
+        );
+        final travel = (trackHeight - thumbHeight).clamp(0.0, double.infinity);
+        final progress = maxExtent <= 0
+            ? 0.0
+            : ((position?.pixels ?? 0) / maxExtent).clamp(0.0, 1.0);
+        final thumbTop = progress * travel;
+        final thumbCenter = thumbTop + thumbHeight / 2;
+        final badgeTop = (thumbCenter - 18).clamp(
+          0.0,
+          (trackHeight - 36).clamp(0.0, double.infinity),
+        );
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) {
+            _seek(details.localPosition.dy, trackHeight, thumbHeight);
+            _setDragging(true);
+          },
+          onTapUp: (_) => _setDragging(false),
+          onTapCancel: () => _setDragging(false),
+          onVerticalDragStart: (details) {
+            _setDragging(true);
+            _seek(details.localPosition.dy, trackHeight, thumbHeight);
+          },
+          onVerticalDragUpdate: (details) {
+            _seek(details.localPosition.dy, trackHeight, thumbHeight);
+          },
+          onVerticalDragEnd: (_) => _setDragging(false),
+          onVerticalDragCancel: () => _setDragging(false),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Track
+              Positioned(
+                right: 8,
+                top: 0,
+                bottom: 0,
+                width: 5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              // Filled portion
+              Positioned(
+                right: 8,
+                top: 0,
+                width: 5,
+                height: thumbCenter,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary.withValues(alpha: 0.32),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              // Thumb
+              Positioned(
+                right: 3,
+                top: thumbTop,
+                width: 15,
+                height: thumbHeight,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colorScheme.primary.withValues(alpha: 0.35),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: 3,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: colorScheme.onPrimary.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Page badge while scrubbing
+              if (_dragging)
+                Positioned(
+                  top: badgeTop,
+                  right: 24,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.inverseSurface,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      '${widget.currentPage.value} / ${widget.pageCount}',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onInverseSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PdfPageView extends StatelessWidget {
+  const _PdfPageView({
+    required this.provider,
+    required this.index,
+    required this.width,
+    required this.height,
+  });
+
+  final PdfViewerProvider provider;
+  final int index;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final document = provider.document;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Container(
+      width: width,
+      height: height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(3),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: document == null
+          ? const SizedBox.expand()
+          : Image(
+              image: PdfPageImageProvider(
+                provider.pageImage(index),
+                index,
+                document.id,
+              ),
+              width: width,
+              height: height,
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                if (wasSynchronouslyLoaded || frame != null) return child;
+                return const ColoredBox(color: Colors.white);
+              },
+              errorBuilder: (context, error, stackTrace) {
+                return ColoredBox(
+                  color: Colors.white,
+                  child: Center(
+                    child: Text(
+                      'Page ${index + 1} could not be rendered',
+                      style: TextStyle(
+                        color: colorScheme.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Loading / empty / error views
+// -----------------------------------------------------------------------------
+
+class _LoadingView extends StatelessWidget {
+  const _LoadingView({
+    required this.fileName,
+    required this.progress,
+    required this.preparedPages,
+    required this.totalPages,
+  });
+
+  final String fileName;
+  final double progress;
+  final int preparedPages;
+  final int totalPages;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 44,
+              height: 44,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                value: progress > 0 ? progress : null,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Preparing your PDF…',
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              preparedPages > 0 && totalPages > 0
+                  ? 'Page $preparedPages of $totalPages'
+                  : fileName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageView extends StatelessWidget {
+  const _MessageView({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 36),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colorScheme.primary.withValues(alpha: 0.10),
+              ),
+              child: Icon(icon, size: 40, color: colorScheme.primary),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 28),
+            FilledButton.icon(
+              onPressed: onAction,
+              icon: const Icon(Icons.folder_open_rounded),
+              label: Text(actionLabel),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 16,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,345 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:pdfx/pdfx.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/pdf_intent_service.dart';
+
+/// Holds the open PDF, the reading speed and the play/pause state.
+///
+/// Speed is expressed as a multiplier where `1.0x` scrolls exactly one
+/// full page per minute. Higher values read faster, lower values slower.
+class PdfViewerProvider extends ChangeNotifier {
+  static const double minSpeed = 0.25;
+  static const double maxSpeed = 4.0;
+  static const double defaultSpeed = 1.0;
+
+  static const String _speedKey = 'pdf_reading_speed';
+  static const String _pathKey = 'pdf_last_path';
+
+  /// Width (in pixels) each PDF page is rasterised at. High enough for
+  /// crisp text on phones without blowing up memory for long documents.
+  static const double _renderWidth = 1200;
+
+  static const double _fallbackAspectRatio = 0.707; // ~A4 portrait
+
+  SharedPreferences? _prefs;
+
+  PdfDocument? _document;
+  List<double> _aspectRatios = const <double>[];
+  String? _filePath;
+  String _fileName = '';
+  String? _recentPath;
+  String _recentFileName = '';
+  bool _isLoading = false;
+  String? _errorMessage;
+  double _speed = defaultSpeed;
+  bool _isRunning = false;
+  int _documentRevision = 0;
+  int _externalOpenRevision = 0;
+  int _preparedPages = 0;
+  int _totalPages = 0;
+
+  final Map<int, Future<PdfPageImage>> _imageCache =
+      <int, Future<PdfPageImage>>{};
+  Future<void> _renderQueue = Future<void>.value();
+
+  // ---------------------------------------------------------------------------
+  // Getters
+  // ---------------------------------------------------------------------------
+
+  bool get hasDocument => _document != null;
+  PdfDocument? get document => _document;
+  bool get isLoading => _isLoading;
+  bool get isRunning => _isRunning;
+  String? get errorMessage => _errorMessage;
+  String? get filePath => _filePath;
+  String get fileName => _fileName.isEmpty ? 'No document' : _fileName;
+  String get documentTitle => _fileName.isEmpty ? 'PDF Reader' : _fileName;
+
+  /// The most recently opened PDF, available even before it is opened again.
+  String? get recentPath => _recentPath;
+  String get recentFileName => _recentFileName;
+  bool get hasRecentDocument => _recentPath != null;
+
+  /// Increments every time a new document is ready so the UI can reset.
+  int get documentRevision => _documentRevision;
+
+  /// Increments when a PDF is opened from outside the app (intent), so the
+  /// home screen can take the reader straight to it.
+  int get externalOpenRevision => _externalOpenRevision;
+
+  int get pageCount => _document?.pagesCount ?? 0;
+
+  /// Number of pages whose dimensions have been measured while opening.
+  int get preparedPages => _preparedPages;
+
+  /// Total pages of the document currently being prepared.
+  int get totalPages => _totalPages;
+
+  /// 0..1 while a document is being prepared.
+  double get preparationProgress =>
+      _totalPages == 0 ? 0 : (_preparedPages / _totalPages).clamp(0.0, 1.0);
+
+  /// Width / height for every page. Used to lay pages out before rendering.
+  List<double> get aspectRatios => _aspectRatios;
+
+  double get speed => _speed;
+
+  /// Seconds needed to scroll one full page at the current speed.
+  double get secondsPerPage => 60.0 / _speed;
+
+  String get speedLabel => '${_speed.toStringAsFixed(2)}×';
+
+  String get paceLabel {
+    final seconds = secondsPerPage.round();
+    if (seconds < 60) return '$seconds sec / page';
+    final minutes = seconds ~/ 60;
+    final rest = seconds % 60;
+    if (rest == 0) return '$minutes min / page';
+    return '$minutes min ${rest}s / page';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle
+  // ---------------------------------------------------------------------------
+
+  /// Loads saved settings and remembers the last document for the home screen.
+  ///
+  /// A PDF passed in by Android (opened from a file manager, download, browser,
+  /// etc.) is opened immediately; otherwise the home screen is shown.
+  Future<void> initialize() async {
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      _speed = (_prefs?.getDouble(_speedKey) ?? defaultSpeed)
+          .clamp(minSpeed, maxSpeed)
+          .toDouble();
+
+      final storedPath = _prefs?.getString(_pathKey);
+      if (storedPath != null && File(storedPath).existsSync()) {
+        _recentPath = storedPath;
+        _recentFileName = _baseName(storedPath);
+      }
+      notifyListeners();
+
+      final intents = PdfIntentService.instance;
+      intents.onPdfOpened = (path) {
+        stop();
+        unawaited(_openFromIntent(path));
+      };
+      intents.listen();
+
+      // Let the first frame settle before kicking off a heavy document.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final openingPath = await intents.initialFile();
+      if (openingPath != null) {
+        await _openFromIntent(openingPath);
+      }
+    } catch (error) {
+      debugPrint('Failed to restore state: $error');
+    }
+  }
+
+  Future<void> _openFromIntent(String path) async {
+    await openFile(path);
+    if (hasDocument) {
+      _externalOpenRevision++;
+      notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Document handling
+  // ---------------------------------------------------------------------------
+
+  Future<void> openFile(String path) async {
+    if (_isLoading) return;
+
+    final file = File(path);
+    if (!await file.exists()) {
+      _errorMessage = 'That file could not be found.';
+      notifyListeners();
+      return;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    _isRunning = false;
+    _preparedPages = 0;
+    _totalPages = 0;
+    notifyListeners();
+
+    await _releaseDocument();
+
+    try {
+      final document = await PdfDocument.openFile(path);
+      _totalPages = document.pagesCount;
+      notifyListeners();
+
+      // Read page sizes up front so every page can reserve its final layout
+      // height. This is what keeps scrolling perfectly stable (no jumping
+      // when a page image finishes rendering).
+      final ratios = <double>[];
+      for (var index = 1; index <= document.pagesCount; index++) {
+        final page = await document.getPage(index);
+        try {
+          final width = page.width;
+          final height = page.height;
+          ratios.add(
+            (width > 0 && height > 0) ? width / height : _fallbackAspectRatio,
+          );
+        } finally {
+          await page.close();
+        }
+        _preparedPages = index;
+        if (index % 8 == 0 || index == document.pagesCount) {
+          notifyListeners();
+        }
+      }
+
+      _document = document;
+      _aspectRatios = ratios;
+      _filePath = path;
+      _fileName = _baseName(path);
+      _imageCache.clear();
+      _renderQueue = Future<void>.value();
+      _documentRevision++;
+      _isLoading = false;
+      _recentPath = path;
+      _recentFileName = _fileName;
+
+      unawaited(_prefs?.setString(_pathKey, path) ?? Future<void>.value());
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Failed to open PDF: $error');
+      _document = null;
+      _aspectRatios = const <double>[];
+      _filePath = null;
+      _fileName = '';
+      _isLoading = false;
+      _preparedPages = 0;
+      _totalPages = 0;
+      _errorMessage = 'This PDF could not be opened.';
+      notifyListeners();
+    }
+  }
+
+  Future<void> _releaseDocument() async {
+    _imageCache.clear();
+    try {
+      await _renderQueue;
+    } catch (_) {
+      // A render that was in flight when the document closed is harmless.
+    }
+    final document = _document;
+    _document = null;
+    _aspectRatios = const <double>[];
+    if (document != null) {
+      try {
+        await document.close();
+      } catch (_) {
+        // Ignore native teardown issues.
+      }
+    }
+  }
+
+  /// Returns the rendered page image for [index] (zero based), serialising
+  /// renders because the Android PDF backend cannot render in parallel.
+  Future<PdfPageImage> pageImage(int index) {
+    return _imageCache.putIfAbsent(index, () {
+      final document = _document;
+      if (document == null) {
+        return Future<PdfPageImage>.error(StateError('No document is open.'));
+      }
+
+      final completer = Completer<PdfPageImage>();
+      _renderQueue = _renderQueue.then((_) async {
+        if (!identical(_document, document)) {
+          completer.completeError(StateError('Document was closed.'));
+          return;
+        }
+        try {
+          final aspect =
+              (index < _aspectRatios.length
+                      ? _aspectRatios[index]
+                      : _fallbackAspectRatio)
+                  .clamp(0.2, 5.0)
+                  .toDouble();
+          final page = await document.getPage(index + 1);
+          try {
+            final image = await page.render(
+              width: _renderWidth,
+              height: _renderWidth / aspect,
+              format: PdfPageImageFormat.jpeg,
+              backgroundColor: '#ffffff',
+              quality: 92,
+            );
+            if (image == null) {
+              throw StateError('Page ${index + 1} could not be rendered.');
+            }
+            completer.complete(image);
+          } finally {
+            await page.close();
+          }
+        } catch (error, stackTrace) {
+          completer.completeError(error, stackTrace);
+        }
+      });
+      return completer.future;
+    });
+  }
+
+  /// Render width used for page images (exposed for cache keys in the UI).
+  double get renderWidth => _renderWidth;
+
+  // ---------------------------------------------------------------------------
+  // Playback
+  // ---------------------------------------------------------------------------
+
+  void start() {
+    if (!hasDocument || _isLoading || _isRunning) return;
+    _isRunning = true;
+    notifyListeners();
+  }
+
+  void stop() {
+    if (!_isRunning) return;
+    _isRunning = false;
+    notifyListeners();
+  }
+
+  void toggle() {
+    if (_isRunning) {
+      stop();
+    } else {
+      start();
+    }
+  }
+
+  Future<void> setSpeed(double value) async {
+    final next = value.clamp(minSpeed, maxSpeed).toDouble();
+    if (next == _speed) return;
+    _speed = next;
+    notifyListeners();
+    try {
+      await _prefs?.setDouble(_speedKey, next);
+    } catch (error) {
+      debugPrint('Failed to save speed: $error');
+    }
+  }
+
+  @override
+  void dispose() {
+    _isRunning = false;
+    unawaited(_releaseDocument());
+    super.dispose();
+  }
+
+  static String _baseName(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    final index = normalized.lastIndexOf('/');
+    return index == -1 ? normalized : normalized.substring(index + 1);
+  }
+}
