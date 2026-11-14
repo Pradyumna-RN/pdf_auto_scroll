@@ -276,6 +276,45 @@ class _PaletteSheetState extends State<PaletteSheet> {
     );
   }
 
+  Widget _followChip(StatusBarFollow follow) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final controller = context.watch<PaletteController>();
+    final active = controller.follow == follow;
+
+    const labels = {
+      StatusBarFollow.surface: 'Surface',
+      StatusBarFollow.panels: 'Panels',
+      StatusBarFollow.accent: 'Accent',
+    };
+
+    return GestureDetector(
+      key: ValueKey('follow-$follow'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => context.read<PaletteController>().setFollow(follow),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        decoration: BoxDecoration(
+          color: active
+              ? scheme.primary.withValues(alpha: 0.15)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: active ? scheme.primary : scheme.outlineVariant,
+            width: active ? 2 : 1,
+          ),
+        ),
+        child: Text(
+          labels[follow]!,
+          style: textTheme.labelSmall?.copyWith(
+            color: active ? scheme.onSurface : scheme.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _slotChip(PaletteSlot slot) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -436,6 +475,29 @@ class _PaletteSheetState extends State<PaletteSheet> {
                       child: Slider(
                         value: _hsv.value,
                         onChanged: _applyHsvValue,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    Text(
+                      'Status bar',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final follow in StatusBarFollow.values)
+                            _followChip(follow),
+                        ],
                       ),
                     ),
                   ],

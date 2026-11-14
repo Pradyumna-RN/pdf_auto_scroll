@@ -125,13 +125,13 @@ class AutoScrollApp extends StatelessWidget {
           // painted by this app (Android 15 ignores window bar colors), and
           // contrast enforcement is off so the color is exact.
           builder: (context, child) {
-            final panel = palette.navy;
-            final bright = panel.computeLuminance() > 0.45
+            final bar = controller.statusBarColor;
+            final bright = bar.computeLuminance() > 0.45
                 ? Brightness.dark
                 : Brightness.light;
             final overlay = SystemUiOverlayStyle(
-              statusBarColor: panel,
-              systemNavigationBarColor: panel,
+              statusBarColor: bar,
+              systemNavigationBarColor: bar,
               statusBarIconBrightness: bright,
               systemNavigationBarIconBrightness: bright,
               systemNavigationBarContrastEnforced: false,
@@ -149,7 +149,7 @@ class AutoScrollApp extends StatelessWidget {
                       left: 0,
                       right: 0,
                       height: padding.top,
-                      child: ColoredBox(color: panel),
+                      child: ColoredBox(color: bar),
                     ),
                   if (padding.bottom > 0)
                     Positioned(
@@ -157,7 +157,7 @@ class AutoScrollApp extends StatelessWidget {
                       left: 0,
                       right: 0,
                       height: padding.bottom,
-                      child: ColoredBox(color: panel),
+                      child: ColoredBox(color: bar),
                     ),
                 ],
               ),
