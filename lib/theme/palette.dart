@@ -30,19 +30,14 @@ class Palette {
 
   static Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t) ?? a;
 
-  // Derived light-theme solids
+  // Derived solids for layering (no translucency, no gradients).
   Color get cardWhite => _mix(tan, const Color(0xFFFFFFFF), 0.92);
   Color get tanLow => _mix(tan, const Color(0xFFFFFFFF), 0.55);
   Color get tanHigh => _mix(tan, navy, 0.14);
   Color get outlineLight => _mix(tan, navy, 0.30);
   Color get onTan => _mix(navy, tan, 0.22);
-
-  // Derived dark-theme solids
-  Color get surfaceLowest => _mix(navy, const Color(0xFF000000), 0.18);
-  Color get navyLow => _mix(navy, const Color(0xFFFFFFFF), 0.07);
-  Color get navyHigh => _mix(navy, const Color(0xFFFFFFFF), 0.14);
-  Color get outlineDark => _mix(navy, tan, 0.30);
   Color get tanMuted => _mix(tan, navy, 0.35);
+  Color get outlineDark => _mix(navy, tan, 0.30);
 }
 
 enum PaletteSlot { tan, navy, amber }

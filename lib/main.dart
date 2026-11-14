@@ -40,13 +40,12 @@ ThemeData appTheme(Brightness brightness, Palette palette) {
         tertiary: isDark ? palette.tan : palette.navy,
         onTertiary: isDark ? palette.navy : palette.tan,
         surface: isDark ? palette.navy : palette.tan,
-        surfaceContainerLowest: isDark
-            ? palette.surfaceLowest
-            : palette.cardWhite,
-        surfaceContainerLow: isDark ? palette.navyLow : palette.cardWhite,
-        surfaceContainer: isDark ? palette.navyLow : palette.tanLow,
-        surfaceContainerHigh: isDark ? palette.navyLow : palette.tanLow,
-        surfaceContainerHighest: isDark ? palette.navyHigh : palette.tanHigh,
+        // Panels surfaces are the exact Panels hex, no blends.
+        surfaceContainerLowest: isDark ? palette.navy : palette.cardWhite,
+        surfaceContainerLow: isDark ? palette.navy : palette.cardWhite,
+        surfaceContainer: isDark ? palette.navy : palette.tanLow,
+        surfaceContainerHigh: isDark ? palette.navy : palette.tanLow,
+        surfaceContainerHighest: isDark ? palette.navy : palette.tanHigh,
         onSurface: isDark ? palette.tan : palette.navy,
         onSurfaceVariant: isDark ? palette.tanMuted : palette.onTan,
         outline: isDark ? palette.outlineDark : palette.outlineLight,
