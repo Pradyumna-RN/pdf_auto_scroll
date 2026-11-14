@@ -121,22 +121,45 @@ class AutoScrollApp extends StatelessWidget {
           theme: appTheme(Brightness.light, palette),
           darkTheme: appTheme(Brightness.dark, palette),
           themeMode: ThemeMode.system,
-          // Paint the system bars with the active surface colour.
+          // System bars tied to the Panels hex: the bars themselves are
+          // painted by this app (Android 15 ignores window bar colors), and
+          // contrast enforcement is off so the color is exact.
           builder: (context, child) {
-            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final panel = palette.navy;
+            final bright = panel.computeLuminance() > 0.45
+                ? Brightness.dark
+                : Brightness.light;
             final overlay = SystemUiOverlayStyle(
-              statusBarColor: isDark ? palette.navy : palette.tan,
-              systemNavigationBarColor: isDark ? palette.navy : palette.tan,
-              statusBarIconBrightness: isDark
-                  ? Brightness.light
-                  : Brightness.dark,
-              systemNavigationBarIconBrightness: isDark
-                  ? Brightness.light
-                  : Brightness.dark,
+              statusBarColor: panel,
+              systemNavigationBarColor: panel,
+              statusBarIconBrightness: bright,
+              systemNavigationBarIconBrightness: bright,
+              systemNavigationBarContrastEnforced: false,
             );
+            final padding = MediaQuery.paddingOf(context);
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: overlay,
-              child: child!,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: child!),
+                  if (padding.top > 0)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: padding.top,
+                      child: ColoredBox(color: panel),
+                    ),
+                  if (padding.bottom > 0)
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      height: padding.bottom,
+                      child: ColoredBox(color: panel),
+                    ),
+                ],
+              ),
             );
           },
           home: const HomeScreen(),
