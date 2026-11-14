@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/pdf_viewer_provider.dart';
@@ -116,6 +117,22 @@ class AutoScrollApp extends StatelessWidget {
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
       themeMode: ThemeMode.system,
+      // Paint the system bars with the active surface colour.
+      builder: (context, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final overlay = SystemUiOverlayStyle(
+          statusBarColor: isDark ? AppColors.navy : AppColors.tan,
+          systemNavigationBarColor: isDark ? AppColors.navy : AppColors.tan,
+          statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+          systemNavigationBarIconBrightness: isDark
+              ? Brightness.light
+              : Brightness.dark,
+        );
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlay,
+          child: child!,
+        );
+      },
       home: const HomeScreen(),
     );
   }
