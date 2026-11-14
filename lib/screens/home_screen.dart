@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../theme/app_colors.dart';
 import 'pdf_viewer_screen.dart';
 
 /// Landing screen: recent document, open action and reading controls.
@@ -173,17 +174,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(
+                const Icon(
                   Icons.bolt_rounded,
                   size: 18,
-                  color: colorScheme.secondary,
+                  color: AppColors.orange,
                 ),
               ],
             ),
             const SizedBox(height: 10),
             const _SpeedCard(),
-            const SizedBox(height: 20),
-            const _DefaultAppTip(),
           ],
         ),
       ),
@@ -345,41 +344,6 @@ class _SpeedCard extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _DefaultAppTip extends StatelessWidget {
-  const _DefaultAppTip();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(
-            Icons.info_outline_rounded,
-            size: 16,
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text(
-            'Set Autoscroll PDF as your default PDF app to open documents '
-            'straight from any file manager, browser or download.',
-            style: textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              height: 1.45,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

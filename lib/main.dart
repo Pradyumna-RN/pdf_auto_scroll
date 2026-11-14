@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'providers/pdf_viewer_provider.dart';
 import 'screens/home_screen.dart';
+import 'theme/app_colors.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,60 +15,38 @@ void main() {
   );
 }
 
-/// A flat, high-chroma palette: solid fills only, no shadows and no gradients.
-class AppColors {
-  const AppColors._();
-
-  static const Color indigo = Color(0xFF5B4BFF);
-  static const Color indigoBright = Color(0xFF9C8CFF);
-  static const Color pink = Color(0xFFFF3D8B);
-  static const Color cyan = Color(0xFF00C2FF);
-
-  static const Color lightSurface = Color(0xFFF7F5FF);
-  static const Color lightPanel = Color(0xFFEDE9FF);
-  static const Color lightChip = Color(0xFFDCD5FF);
-
-  static const Color darkSurface = Color(0xFF0B0A14);
-  static const Color darkPanel = Color(0xFF1B1733);
-  static const Color darkChip = Color(0xFF2E2760);
-}
-
 ThemeData appTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
 
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: AppColors.indigo,
+        seedColor: AppColors.orange,
         brightness: brightness,
       ).copyWith(
-        primary: isDark ? AppColors.indigoBright : AppColors.indigo,
-        onPrimary: isDark ? const Color(0xFF120A45) : Colors.white,
-        secondary: isDark ? const Color(0xFFFF6FA8) : AppColors.pink,
-        onSecondary: Colors.white,
-        tertiary: isDark ? const Color(0xFF5FE0FF) : const Color(0xFF0089C7),
-        onTertiary: Colors.white,
-        surface: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        surfaceContainerLowest: isDark ? const Color(0xFF100D1F) : Colors.white,
-        surfaceContainerLow: isDark ? AppColors.darkPanel : Colors.white,
-        surfaceContainer: isDark
-            ? const Color(0xFF221C3E)
-            : AppColors.lightPanel,
-        surfaceContainerHigh: isDark
-            ? AppColors.darkPanel
-            : AppColors.lightPanel,
+        primary: AppColors.orange,
+        onPrimary: AppColors.navy,
+        secondary: isDark ? AppColors.tan : AppColors.navy,
+        onSecondary: isDark ? AppColors.navy : AppColors.tan,
+        tertiary: isDark ? AppColors.tan : AppColors.navy,
+        onTertiary: isDark ? AppColors.navy : AppColors.tan,
+        surface: isDark ? AppColors.navy : AppColors.tan,
+        surfaceContainerLowest: isDark
+            ? const Color(0xFF171B33)
+            : const Color(0xFFFFFDF7),
+        surfaceContainerLow: isDark
+            ? AppColors.navyLow
+            : const Color(0xFFFFFDF7),
+        surfaceContainer: isDark ? AppColors.navyLow : AppColors.tanLow,
+        surfaceContainerHigh: isDark ? AppColors.navyLow : AppColors.tanLow,
         surfaceContainerHighest: isDark
-            ? AppColors.darkChip
-            : AppColors.lightChip,
-        onSurface: isDark ? const Color(0xFFF5F2FF) : const Color(0xFF14102E),
-        onSurfaceVariant: isDark
-            ? const Color(0xFFB3ACD6)
-            : const Color(0xFF5F5885),
-        outline: isDark ? const Color(0xFF4A4278) : const Color(0xFFB9B2E6),
-        outlineVariant: isDark
-            ? const Color(0xFF2E2760)
-            : const Color(0xFFD8D2F4),
-        inverseSurface: isDark ? const Color(0xFFF5F2FF) : AppColors.darkPanel,
-        onInverseSurface: isDark ? const Color(0xFF14102E) : Colors.white,
+            ? AppColors.navyHigh
+            : AppColors.tanHigh,
+        onSurface: isDark ? AppColors.tan : AppColors.navy,
+        onSurfaceVariant: isDark ? AppColors.tanMuted : AppColors.onTan,
+        outline: isDark ? AppColors.outlineDark : AppColors.outlineLight,
+        outlineVariant: isDark ? AppColors.outlineDark : AppColors.tanHigh,
+        inverseSurface: isDark ? AppColors.tan : AppColors.navy,
+        onInverseSurface: isDark ? AppColors.navy : AppColors.tan,
       );
 
   return ThemeData(

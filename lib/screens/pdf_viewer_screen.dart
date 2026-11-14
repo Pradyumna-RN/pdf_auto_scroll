@@ -9,6 +9,7 @@ import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../theme/app_colors.dart';
 import '../widgets/pdf_search_sheet.dart';
 
 /// A continuous PDF reader with a smooth, frame-driven auto scroller.
@@ -417,8 +418,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         icon: Icons.picture_as_pdf_outlined,
         title: 'Open a PDF to start reading',
         message:
-            'Autoscroll reads the document for you — one full page per minute at 1.0×.\n\n'
-            'Set Autoscroll PDF as your default PDF app to open files straight from any app.',
+            'Autoscroll reads the document for you — one full page per minute '
+            'at 1.0×, hands free.',
         actionLabel: 'Choose PDF',
         onAction: _pickFile,
       );
@@ -637,7 +638,6 @@ class _BottomControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return Consumer<PdfViewerProvider>(
@@ -651,118 +651,122 @@ class _BottomControls extends StatelessWidget {
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    _PlayButton(
-                      running: provider.isRunning,
-                      enabled: enabled,
-                      onTap: provider.toggle,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            state,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${provider.speedLabel}  ·  ${provider.paceLabel}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelLarge?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ValueListenableBuilder<int>(
-                      valueListenable: currentPage,
-                      builder: (context, page, _) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 9,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            enabled ? '$page/${provider.pageCount}' : '–/–',
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 2),
-                    IconButton(
-                      onPressed: enabled ? onRestart : null,
-                      tooltip: 'Back to first page',
-                      icon: const Icon(Icons.vertical_align_top_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Slider(
-                  value: provider.speed,
-                  min: PdfViewerProvider.minSpeed,
-                  max: PdfViewerProvider.maxSpeed,
-                  divisions: 75,
-                  label: provider.speedLabel,
-                  onChanged: enabled ? provider.setSpeed : null,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Material(
+            color: AppColors.navy,
+            borderRadius: BorderRadius.circular(30),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        'Slower',
-                        style: textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
+                      _PlayButton(
+                        running: provider.isRunning,
+                        enabled: enabled,
+                        onTap: provider.toggle,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              state,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: AppColors.tan,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${provider.speedLabel}  ·  ${provider.paceLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelLarge?.copyWith(
+                                color: AppColors.tanMuted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        provider.speedLabel,
-                        style: textTheme.labelLarge?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      const SizedBox(width: 8),
+                      ValueListenableBuilder<int>(
+                        valueListenable: currentPage,
+                        builder: (context, page, _) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.tan,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              enabled ? '$page/${provider.pageCount}' : '–/–',
+                              style: textTheme.titleSmall?.copyWith(
+                                color: AppColors.navy,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      Text(
-                        'Faster',
-                        style: textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        onPressed: enabled ? onRestart : null,
+                        tooltip: 'Back to first page',
+                        icon: const Icon(Icons.vertical_align_top_rounded),
+                        color: AppColors.tan,
+                        disabledColor: AppColors.tanMuted,
                       ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Slider(
+                    value: provider.speed,
+                    min: PdfViewerProvider.minSpeed,
+                    max: PdfViewerProvider.maxSpeed,
+                    divisions: 75,
+                    label: provider.speedLabel,
+                    onChanged: enabled ? provider.setSpeed : null,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Slower',
+                          style: textTheme.labelLarge?.copyWith(
+                            color: AppColors.tanMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          provider.speedLabel,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: AppColors.orange,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Faster',
+                          style: textTheme.labelLarge?.copyWith(
+                            color: AppColors.tanMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -786,15 +790,11 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return SizedBox(
       width: 60,
       height: 60,
       child: Material(
-        color: enabled
-            ? colorScheme.primary
-            : colorScheme.surfaceContainerHighest,
+        color: enabled ? AppColors.orange : AppColors.navyHigh,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -802,9 +802,7 @@ class _PlayButton extends StatelessWidget {
           child: Icon(
             running ? Icons.pause_rounded : Icons.play_arrow_rounded,
             size: 28,
-            color: enabled
-                ? colorScheme.onPrimary
-                : colorScheme.onSurfaceVariant,
+            color: enabled ? AppColors.navy : AppColors.tanMuted,
           ),
         ),
       ),
