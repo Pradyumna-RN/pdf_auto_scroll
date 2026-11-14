@@ -43,12 +43,18 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
 
   static const double _minZoom = 1.0;
-  static const double _maxZoom = 3.0;
+  static const double _maxZoom = 5.0;
 
   double _zoom = 1.0;
-  double _pinchStartDistance = 0;
-  double _pinchStartZoom = 1.0;
+
+  // Live pinch transform, committed into a page re-layout on gesture end.
+  // The document is a pure similarity transform: screen = t + p * k.
+  double _liveScale = 1.0;
+  Offset _liveTranslation = Offset.zero;
   bool _pinchActive = false;
+  double _contentExtent = 0;
+  double _layoutExtentWidth = 0;
+  Offset? _pendingAnchor;
   final Map<int, Offset> _activePointers = <int, Offset>{};
 
   Duration? _lastTick;
@@ -257,6 +263,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         _layoutRevision == _provider.documentRevision) {
       return;
     }
+    // Gaps scale with zoom so the committed layout maps linearly onto the
+    // live pinch transform (no drift accumulating per page).
+    final gap = _pageGap * _zoom;
     final aspects = _provider.aspectRatios;
     final heights = List<double>.generate(aspects.length, (index) {
       final aspect = aspects[index].clamp(0.2, 5.0).toDouble();
@@ -266,12 +275,14 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     var y = _topPadding;
     for (final height in heights) {
       tops.add(y);
-      y += height + _pageGap;
+      y += height + gap;
     }
     _layoutWidth = contentWidth;
     _layoutRevision = _provider.documentRevision;
     _pageHeights = heights;
     _pageTops = tops;
+    _layoutExtentWidth = contentWidth + _horizontalPadding * 2;
+    _contentExtent = tops.isEmpty ? 0 : tops.last + heights.last + 150;
   }
 
   // ---------------------------------------------------------------------------
@@ -301,15 +312,17 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     setState(() => _controlsVisible = !_controlsVisible);
   }
 
-  // Pinch zoom is tracked from raw pointer events rather than a scale
-  // gesture recognizer: the inner scrollables would always win the gesture
-  // arena, so pinching has to be measured alongside them instead.
+  // Google Drive-style pinch: the document is a similarity transform
+  // (screen = translation + pagePoint * scale). Each pointer move applies a
+  // continuous scale ratio about the CURRENT midpoint, and the midpoint's own
+  // movement pans the document — so zoom and two-finger pan work together.
+  // The list is frozen during a pinch and the transform is committed into a
+  // page re-layout on release, so the PDF never re-renders mid-gesture.
   void _handlePointerDown(PointerDownEvent event) {
     _activePointers[event.pointer] = event.localPosition;
     if (_activePointers.length == 2) {
-      final pointers = _activePointers.values.toList();
-      _pinchStartDistance = (pointers[0] - pointers[1]).distance;
-      _pinchStartZoom = _zoom;
+      _liveScale = 1.0;
+      _liveTranslation = Offset.zero;
       if (!_pinchActive) {
         setState(() => _pinchActive = true);
         // End any ongoing fling; the list is frozen for the duration.
@@ -323,53 +336,98 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   void _handlePointerMove(PointerMoveEvent event) {
     if (!_activePointers.containsKey(event.pointer)) return;
+
+    final previous = _activePointers.values.toList();
+    final prevFocal = (previous[0] + previous[1]) / 2;
+    final prevDistance = (previous[0] - previous[1]).distance;
+
     _activePointers[event.pointer] = event.localPosition;
-    if (_activePointers.length != 2 || _pinchStartDistance <= 0) return;
+    if (_activePointers.length != 2) return;
 
+    // Midpoint motion pans; spread changes scale about that same midpoint.
+    final focal = _centroidOf(_activePointers)!;
     final pointers = _activePointers.values.toList();
-    final focal = (pointers[0] + pointers[1]) / 2;
     final distance = (pointers[0] - pointers[1]).distance;
-    final oldZoom = _zoom;
-    final next = (_pinchStartZoom * distance / _pinchStartDistance).clamp(
-      _minZoom,
-      _maxZoom,
-    );
-    if ((next - oldZoom).abs() < 0.01) return;
+    final pan = focal - prevFocal;
 
-    final ratio = next / oldZoom;
-    final scrollX = _hScrollController.hasClients
-        ? _hScrollController.position.pixels
-        : 0.0;
-    final scrollY = _scrollController.hasClients
-        ? _scrollController.position.pixels
-        : 0.0;
-    // Keep the point under the fingers stationary while scaling.
-    final targetX = (scrollX + focal.dx) * ratio - focal.dx;
-    final targetY = (scrollY + focal.dy) * ratio - focal.dy;
+    var ratio = prevDistance <= 0.0 ? 1.0 : distance / prevDistance;
+    final candidate = (_zoom * _liveScale * ratio).clamp(_minZoom, _maxZoom);
+    ratio = candidate / (_zoom * _liveScale);
+    final k = _liveScale * ratio;
 
-    setState(() => _zoom = next);
-    _jumpAfterZoom(targetX, targetY);
+    var t = pan + focal * (1 - ratio) + _liveTranslation * ratio;
+
+    // Boundary constraints: never let the document leave the viewport.
+    final viewport = MediaQuery.sizeOf(context);
+    final liveWidth = _layoutExtentWidth * k;
+    final liveHeight = _contentExtent * k;
+    final minTx = liveWidth > viewport.width ? viewport.width - liveWidth : 0.0;
+    final minTy = liveHeight > viewport.height
+        ? viewport.height - liveHeight
+        : 0.0;
+    t = Offset(t.dx.clamp(minTx, 0.0), t.dy.clamp(minTy, 0.0));
+
+    if ((k - _liveScale).abs() < 0.0001 &&
+        (t - _liveTranslation).distance < 0.1) {
+      return;
+    }
+    setState(() {
+      _liveScale = k;
+      _liveTranslation = t;
+    });
   }
 
   void _handlePointerEnd(PointerEvent event) {
     _activePointers.remove(event.pointer);
+
     if (_pinchActive && _activePointers.length < 2) {
-      setState(() => _pinchActive = false);
+      // Commit the gesture into a real re-layout. Both scroll offsets must be
+      // scaled with the live transform or the document visibly jumps on
+      // release. Layout-scale mapping is linear (p' = pad + k * (p - pad)),
+      // so the offset that keeps a page point stationary is:
+      //   offset' = k * offset - t + pad * (1 - k)
+      final targetZoom = (_zoom * _liveScale).clamp(_minZoom, _maxZoom);
+      final k = _zoom == 0.0 ? 1.0 : targetZoom / _zoom;
+      final tx = _hScrollController.hasClients
+          ? _hScrollController.position.pixels
+          : 0.0;
+      final ty = _scrollController.hasClients
+          ? _scrollController.position.pixels
+          : 0.0;
+      final targetX =
+          k * tx - _liveTranslation.dx + _horizontalPadding * (1 - k);
+      final targetY = k * ty - _liveTranslation.dy + _topPadding * (1 - k);
+
+      setState(() {
+        _zoom = targetZoom;
+        _liveScale = 1.0;
+        _liveTranslation = Offset.zero;
+        _pinchActive = false;
+      });
+      _pendingAnchor = Offset(targetX, targetY);
+      WidgetsBinding.instance.addPostFrameCallback(_applyPendingAnchor);
     }
   }
 
-  void _jumpAfterZoom(double targetX, double targetY) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_hScrollController.hasClients) {
-        final maxX = _hScrollController.position.maxScrollExtent;
-        _hScrollController.jumpTo(targetX.clamp(0.0, maxX));
-      }
-      if (_scrollController.hasClients) {
-        final maxY = _scrollController.position.maxScrollExtent;
-        _scrollController.jumpTo(targetY.clamp(0.0, maxY));
-      }
-    });
+  Offset? _centroidOf(Map<int, Offset> pointers) {
+    if (pointers.isEmpty) return null;
+    final list = pointers.values.toList();
+    if (list.length == 1) return list[0];
+    return (list[0] + list[1]) / 2;
+  }
+
+  void _applyPendingAnchor(Duration elapsed) {
+    if (!mounted || _pendingAnchor == null) return;
+    final anchor = _pendingAnchor!;
+    _pendingAnchor = null;
+    if (_hScrollController.hasClients) {
+      final maxX = _hScrollController.position.maxScrollExtent;
+      _hScrollController.jumpTo(anchor.dx.clamp(0.0, maxX));
+    }
+    if (_scrollController.hasClients) {
+      final maxY = _scrollController.position.maxScrollExtent;
+      _scrollController.jumpTo(anchor.dy.clamp(0.0, maxY));
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -396,14 +454,26 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onTap: _toggleControls,
-                  child: Selector<PdfViewerProvider, _DocumentState>(
-                    selector: (_, provider) => _DocumentState(
-                      isLoading: provider.isLoading,
-                      hasDocument: provider.hasDocument,
-                      errorMessage: provider.errorMessage,
-                      revision: provider.documentRevision,
+                  child: Transform(
+                    alignment: Alignment.topLeft,
+                    transform:
+                        Matrix4.translationValues(
+                            _liveTranslation.dx,
+                            _liveTranslation.dy,
+                            0,
+                          )
+                          // ignore: deprecated_member_use
+                          ..scale(_liveScale),
+                    child: Selector<PdfViewerProvider, _DocumentState>(
+                      selector: (_, provider) => _DocumentState(
+                        isLoading: provider.isLoading,
+                        hasDocument: provider.hasDocument,
+                        errorMessage: provider.errorMessage,
+                        revision: provider.documentRevision,
+                      ),
+                      builder: (context, state, _) =>
+                          _buildBody(context, state),
                     ),
-                    builder: (context, state, _) => _buildBody(context, state),
                   ),
                 ),
               ),
@@ -542,7 +612,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                   itemCount: _pageHeights.length,
                   itemBuilder: (context, index) {
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: _pageGap),
+                      padding: EdgeInsets.only(bottom: _pageGap * _zoom),
                       child: RepaintBoundary(
                         child: _PdfPageView(
                           provider: _provider,
