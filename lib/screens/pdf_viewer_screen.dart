@@ -48,6 +48,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   double _zoom = 1.0;
   double _pinchStartDistance = 0;
   double _pinchStartZoom = 1.0;
+  bool _pinchActive = false;
   final Map<int, Offset> _activePointers = <int, Offset>{};
 
   Duration? _lastTick;
@@ -309,6 +310,14 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       final pointers = _activePointers.values.toList();
       _pinchStartDistance = (pointers[0] - pointers[1]).distance;
       _pinchStartZoom = _zoom;
+      if (!_pinchActive) {
+        setState(() => _pinchActive = true);
+        // End any ongoing fling; the list is frozen for the duration.
+        if (_scrollController.hasClients &&
+            _scrollController.position.isScrollingNotifier.value) {
+          _scrollController.jumpTo(_scrollController.offset);
+        }
+      }
     }
   }
 
@@ -330,6 +339,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   void _handlePointerEnd(PointerEvent event) {
     _activePointers.remove(event.pointer);
+    if (_pinchActive && _activePointers.length < 2) {
+      setState(() => _pinchActive = false);
+    }
   }
 
   void _clampHorizontalOverflow() {
@@ -503,7 +515,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 onNotification: _handleScrollNotification,
                 child: ListView.builder(
                   controller: _scrollController,
-                  physics: const ClampingScrollPhysics(),
+                  // Freeze the document while two fingers are pinching.
+                  physics: _pinchActive
+                      ? const NeverScrollableScrollPhysics()
+                      : const ClampingScrollPhysics(),
                   padding: const EdgeInsets.only(top: _topPadding, bottom: 150),
                   scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
                   itemCount: _pageHeights.length,
