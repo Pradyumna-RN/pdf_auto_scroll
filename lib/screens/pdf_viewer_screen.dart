@@ -61,6 +61,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   Duration? _lastTick;
   int _seenRevision = 0;
   bool _controlsVisible = true;
+  int _restoreRevision = -1;
+  Timer? _scrollSaveTimer;
 
   // Find (Google Drive-style find-in-page overlay).
   bool _findOpen = false;
@@ -94,12 +96,30 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _provider.openFile(initialPath);
       });
+    } else if (_provider.hasDocument) {
+      // Reader opened with a document that is already loaded: the
+      // documentRevision hasn't changed so we can't rely on the revision
+      // path — apply the saved position directly.
+      WidgetsBinding.instance.addPostFrameCallback(_tryRestoreScrollPosition);
     }
   }
 
   @override
   void dispose() {
     unawaited(WakelockPlus.disable().catchError((_) {}));
+    _scrollSaveTimer?.cancel();
+    final path = _provider.filePath;
+    if (path != null && _scrollController.hasClients) {
+      final position = _scrollController.position;
+      if (position.maxScrollExtent > 0) {
+        unawaited(
+          _provider.rememberScrollFraction(
+            path,
+            (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0),
+          ),
+        );
+      }
+    }
     unawaited(PdfSearchService.instance.clearFindCache());
     _findDebounce?.cancel();
     _findController.dispose();
@@ -117,23 +137,58 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   // Auto scroll engine
   // ---------------------------------------------------------------------------
 
+  /// Jumps to the remembered scroll position for the current document, if
+  /// one was stored. Retries across frames until the layout/positions are
+  /// ready (the page heights are laid out only after the first paint).
+  void _tryRestoreScrollPosition([Duration? _]) {
+    final revision = _restoreRevision; // don't apply to a newer revision
+    final path = _provider.filePath;
+    if (path == null) return;
+    if (revision != -1 && revision != _seenRevision) return; // stale restore
+    if (!_scrollController.hasClients || _pageHeights.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(_tryRestoreScrollPosition);
+      return;
+    }
+
+    final position = _scrollController.position;
+    final max = position.maxScrollExtent;
+    if (max <= 0) {
+      _restoreRevision = -1;
+      return;
+    }
+
+    _provider.recentScrollFraction(path).then((fraction) {
+      if (!mounted || !_scrollController.hasClients || _pageHeights.isEmpty) {
+        return;
+      }
+      final latest = _scrollController.position;
+      if (fraction == null) {
+        latest.jumpTo(0);
+        _restoreRevision = -1;
+        return;
+      }
+      final target = (fraction * max).clamp(0.0, max);
+      latest.jumpTo(target);
+      _restoreRevision = -1;
+      _currentPage.value = _pageAt(target + latest.viewportDimension / 2) + 1;
+      _progress.value = max <= 0 ? 0 : (target / max).clamp(0.0, 1.0);
+    });
+  }
+
   void _handleProviderChanged() {
     if (_provider.documentRevision != _seenRevision) {
       _seenRevision = _provider.documentRevision;
       _lastTick = null;
       _currentPage.value = 1;
       _progress.value = 0;
+      _restoreRevision = _seenRevision;
       _findDebounce?.cancel();
       _findQuery = '';
       _findIndex = -1;
       _findMatches = const [];
       _findController.clear();
       _findSearching = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _scrollController.hasClients) {
-          _scrollController.jumpTo(0);
-        }
-      });
+      WidgetsBinding.instance.addPostFrameCallback(_tryRestoreScrollPosition);
     }
 
     final shouldRun =
@@ -212,6 +267,25 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
     final max = position.maxScrollExtent;
     _progress.value = max <= 0 ? 0 : (position.pixels / max).clamp(0.0, 1.0);
+
+    // Persist the position so reopening this document lands here again.
+    _schedulePositionSave();
+  }
+
+  void _schedulePositionSave() {
+    _scrollSaveTimer?.cancel();
+    _scrollSaveTimer = Timer(const Duration(milliseconds: 350), () {
+      final path = _provider.filePath;
+      if (path == null || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      if (position.maxScrollExtent <= 0) return;
+      unawaited(
+        _provider.rememberScrollFraction(
+          path,
+          (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0),
+        ),
+      );
+    });
   }
 
   void _restart() {
@@ -219,6 +293,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     _scrollController.jumpTo(0);
     _currentPage.value = 1;
     _progress.value = 0;
+    final path = _provider.filePath;
+    if (path != null) {
+      unawaited(_provider.clearScrollFraction(path));
+    }
   }
 
   void _setScrubbing(bool scrubbing) {

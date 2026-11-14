@@ -18,6 +18,7 @@ class PdfViewerProvider extends ChangeNotifier {
 
   static const String _speedKey = 'pdf_reading_speed';
   static const String _pathKey = 'pdf_last_path';
+  static const String _scrollPrefix = 'pdf_scroll_';
 
   /// Width (in pixels) each PDF page is rasterised at. High enough for
   /// crisp text on phones without blowing up memory for long documents.
@@ -224,6 +225,40 @@ class PdfViewerProvider extends ChangeNotifier {
       _errorMessage = 'This PDF could not be opened.';
       notifyListeners();
     }
+  }
+
+  /// Reads the remembered scroll position for [path], as a fraction (0..1)
+  /// of the scrollable extent. Returns null when nothing was stored.
+  Future<double?> recentScrollFraction(String path) async {
+    try {
+      await _prefsReady();
+      return _prefs?.getDouble('$_scrollPrefix$path');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Persists [fraction] (clamped to 0..1) for [path].
+  Future<void> rememberScrollFraction(String path, double fraction) async {
+    try {
+      await _prefsReady();
+      await _prefs?.setDouble('$_scrollPrefix$path', fraction.clamp(0.0, 1.0));
+    } catch (_) {
+      // Best effort.
+    }
+  }
+
+  Future<void> clearScrollFraction(String path) async {
+    try {
+      await _prefsReady();
+      await _prefs?.remove('$_scrollPrefix$path');
+    } catch (_) {
+      // Not critical.
+    }
+  }
+
+  Future<void> _prefsReady() async {
+    _prefs ??= await SharedPreferences.getInstance();
   }
 
   Future<void> _releaseDocument() async {
