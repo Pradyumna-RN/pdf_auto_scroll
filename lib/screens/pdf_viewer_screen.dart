@@ -46,7 +46,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   static const double _maxZoom = 3.0;
 
   double _zoom = 1.0;
-  double _scaleStartZoom = 1.0;
+  double _pinchStartDistance = 0;
+  double _pinchStartZoom = 1.0;
+  final Map<int, Offset> _activePointers = <int, Offset>{};
 
   Duration? _lastTick;
   int _seenRevision = 0;
@@ -298,20 +300,45 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     setState(() => _controlsVisible = !_controlsVisible);
   }
 
-  void _handleScaleStart(ScaleStartDetails details) {
-    _scaleStartZoom = _zoom;
+  // Pinch zoom is tracked from raw pointer events rather than a scale
+  // gesture recognizer: the inner scrollables would always win the gesture
+  // arena, so pinching has to be measured alongside them instead.
+  void _handlePointerDown(PointerDownEvent event) {
+    _activePointers[event.pointer] = event.localPosition;
+    if (_activePointers.length == 2) {
+      final pointers = _activePointers.values.toList();
+      _pinchStartDistance = (pointers[0] - pointers[1]).distance;
+      _pinchStartZoom = _zoom;
+    }
   }
 
-  void _handleScaleUpdate(ScaleUpdateDetails details) {
-    final next = (_scaleStartZoom * details.scale).clamp(_minZoom, _maxZoom);
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (!_activePointers.containsKey(event.pointer)) return;
+    _activePointers[event.pointer] = event.localPosition;
+    if (_activePointers.length != 2 || _pinchStartDistance <= 0) return;
+
+    final pointers = _activePointers.values.toList();
+    final distance = (pointers[0] - pointers[1]).distance;
+    final next = (_pinchStartZoom * distance / _pinchStartDistance).clamp(
+      _minZoom,
+      _maxZoom,
+    );
     if ((next - _zoom).abs() < 0.01) return;
     setState(() => _zoom = next);
-    // Snap back inside the horizontal bounds when zooming out again.
+    _clampHorizontalOverflow();
+  }
+
+  void _handlePointerEnd(PointerEvent event) {
+    _activePointers.remove(event.pointer);
+  }
+
+  void _clampHorizontalOverflow() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_hScrollController.hasClients) return;
       final position = _hScrollController.position;
-      final overflow = position.pixels - position.maxScrollExtent;
-      if (overflow > 0) _hScrollController.jumpTo(position.maxScrollExtent);
+      if (position.pixels > position.maxScrollExtent) {
+        _hScrollController.jumpTo(position.maxScrollExtent);
+      }
     });
   }
 
@@ -330,19 +357,24 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         child: Stack(
           children: [
             Positioned.fill(
-              child: GestureDetector(
+              child: Listener(
                 behavior: HitTestBehavior.translucent,
-                onTap: _toggleControls,
-                onScaleStart: _handleScaleStart,
-                onScaleUpdate: _handleScaleUpdate,
-                child: Selector<PdfViewerProvider, _DocumentState>(
-                  selector: (_, provider) => _DocumentState(
-                    isLoading: provider.isLoading,
-                    hasDocument: provider.hasDocument,
-                    errorMessage: provider.errorMessage,
-                    revision: provider.documentRevision,
+                onPointerDown: _handlePointerDown,
+                onPointerMove: _handlePointerMove,
+                onPointerUp: _handlePointerEnd,
+                onPointerCancel: _handlePointerEnd,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _toggleControls,
+                  child: Selector<PdfViewerProvider, _DocumentState>(
+                    selector: (_, provider) => _DocumentState(
+                      isLoading: provider.isLoading,
+                      hasDocument: provider.hasDocument,
+                      errorMessage: provider.errorMessage,
+                      revision: provider.documentRevision,
+                    ),
+                    builder: (context, state, _) => _buildBody(context, state),
                   ),
-                  builder: (context, state, _) => _buildBody(context, state),
                 ),
               ),
             ),
