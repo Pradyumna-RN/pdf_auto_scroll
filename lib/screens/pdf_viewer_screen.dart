@@ -975,7 +975,7 @@ class _PlayButton extends StatelessWidget {
       width: 60,
       height: 60,
       child: Material(
-        color: enabled ? palette.amber : palette.outlineDark,
+        color: enabled ? palette.amber : palette.navyHigh,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
