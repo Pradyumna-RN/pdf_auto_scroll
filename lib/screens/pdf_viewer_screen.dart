@@ -50,8 +50,13 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   // Live pinch transform, committed into a page re-layout on gesture end.
   // The document is a pure similarity transform: screen = t + p * k.
+  // Kept in a standalone Listenable so per-frame pinch motion only repaints
+  // the Transform, not the whole pager tree.
   double _liveScale = 1.0;
   Offset _liveTranslation = Offset.zero;
+  late final ValueNotifier<Matrix4> _liveMatrix = ValueNotifier(
+    Matrix4.identity(),
+  );
   bool _pinchActive = false;
   double _contentExtent = 0;
   double _layoutExtentWidth = 0;
@@ -531,10 +536,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         (t - _liveTranslation).distance < 0.1) {
       return;
     }
-    setState(() {
-      _liveScale = k;
-      _liveTranslation = t;
-    });
+    _liveScale = k;
+    _liveTranslation = t;
+    _liveMatrix.value = _similarityMatrix(k, t);
   }
 
   void _handlePointerEnd(PointerEvent event) {
@@ -567,6 +571,16 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       _pendingAnchor = Offset(targetX, targetY);
       WidgetsBinding.instance.addPostFrameCallback(_applyPendingAnchor);
     }
+  }
+
+  /// Builds the similarity matrix: screen = translation + point * scale.
+  Matrix4 _similarityMatrix(double scale, Offset translation) {
+    final matrix = Matrix4.identity();
+    matrix.setEntry(0, 0, scale);
+    matrix.setEntry(1, 1, scale);
+    matrix.setEntry(0, 3, translation.dx);
+    matrix.setEntry(1, 3, translation.dy);
+    return matrix;
   }
 
   Offset? _centroidOf(Map<int, Offset> pointers) {
@@ -614,16 +628,15 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onTap: _toggleControls,
-                  child: Transform(
-                    alignment: Alignment.topLeft,
-                    transform:
-                        Matrix4.translationValues(
-                            _liveTranslation.dx,
-                            _liveTranslation.dy,
-                            0,
-                          )
-                          // ignore: deprecated_member_use
-                          ..scale(_liveScale),
+                  child: ListenableBuilder(
+                    listenable: _liveMatrix,
+                    builder: (context, child) {
+                      return Transform(
+                        alignment: Alignment.topLeft,
+                        transform: _liveMatrix.value,
+                        child: child!,
+                      );
+                    },
                     child: Selector<PdfViewerProvider, _DocumentState>(
                       selector: (_, provider) => _DocumentState(
                         isLoading: provider.isLoading,
