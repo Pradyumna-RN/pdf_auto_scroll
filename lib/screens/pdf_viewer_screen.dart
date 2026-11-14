@@ -36,10 +36,17 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   late final PdfViewerProvider _provider;
   late final ScrollController _scrollController;
+  final ScrollController _hScrollController = ScrollController();
   late final Ticker _ticker;
 
   final ValueNotifier<int> _currentPage = ValueNotifier<int>(1);
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
+
+  static const double _minZoom = 1.0;
+  static const double _maxZoom = 3.0;
+
+  double _zoom = 1.0;
+  double _scaleStartZoom = 1.0;
 
   Duration? _lastTick;
   int _seenRevision = 0;
@@ -74,6 +81,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     _provider.removeListener(_handleProviderChanged);
     _ticker.dispose();
     _scrollController.dispose();
+    _hScrollController.dispose();
     _currentPage.dispose();
     _progress.dispose();
     super.dispose();
@@ -290,6 +298,23 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     setState(() => _controlsVisible = !_controlsVisible);
   }
 
+  void _handleScaleStart(ScaleStartDetails details) {
+    _scaleStartZoom = _zoom;
+  }
+
+  void _handleScaleUpdate(ScaleUpdateDetails details) {
+    final next = (_scaleStartZoom * details.scale).clamp(_minZoom, _maxZoom);
+    if ((next - _zoom).abs() < 0.01) return;
+    setState(() => _zoom = next);
+    // Snap back inside the horizontal bounds when zooming out again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_hScrollController.hasClients) return;
+      final position = _hScrollController.position;
+      final overflow = position.pixels - position.maxScrollExtent;
+      if (overflow > 0) _hScrollController.jumpTo(position.maxScrollExtent);
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
@@ -308,6 +333,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _toggleControls,
+                onScaleStart: _handleScaleStart,
+                onScaleUpdate: _handleScaleUpdate,
                 child: Selector<PdfViewerProvider, _DocumentState>(
                   selector: (_, provider) => _DocumentState(
                     isLoading: provider.isLoading,
@@ -427,31 +454,42 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final contentWidth = constraints.maxWidth - _horizontalPadding * 2;
-        _ensureLayout(contentWidth);
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _handleScrollNotification,
-            child: ListView.builder(
-              controller: _scrollController,
-              physics: const ClampingScrollPhysics(),
-              padding: const EdgeInsets.only(top: _topPadding, bottom: 150),
-              scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
-              itemCount: _pageHeights.length,
-              itemBuilder: (context, index) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: _pageGap),
-                  child: RepaintBoundary(
-                    child: _PdfPageView(
-                      provider: _provider,
-                      index: index,
-                      width: contentWidth,
-                      height: _pageHeights[index],
-                    ),
-                  ),
-                );
-              },
+        final baseWidth = constraints.maxWidth - _horizontalPadding * 2;
+        final pageWidth = baseWidth * _zoom;
+        _ensureLayout(pageWidth);
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          controller: _hScrollController,
+          physics: const ClampingScrollPhysics(),
+          child: SizedBox(
+            width: pageWidth + _horizontalPadding * 2,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _horizontalPadding,
+              ),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _handleScrollNotification,
+                child: ListView.builder(
+                  controller: _scrollController,
+                  physics: const ClampingScrollPhysics(),
+                  padding: const EdgeInsets.only(top: _topPadding, bottom: 150),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
+                  itemCount: _pageHeights.length,
+                  itemBuilder: (context, index) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: _pageGap),
+                      child: RepaintBoundary(
+                        child: _PdfPageView(
+                          provider: _provider,
+                          index: index,
+                          width: pageWidth,
+                          height: _pageHeights[index],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         );
@@ -749,13 +787,6 @@ class _BottomControls extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          provider.speedLabel,
-                          style: textTheme.labelLarge?.copyWith(
-                            color: AppColors.orange,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Text(
                           'Faster',
                           style: textTheme.labelLarge?.copyWith(
                             color: AppColors.tanMuted,
@@ -794,7 +825,7 @@ class _PlayButton extends StatelessWidget {
       width: 60,
       height: 60,
       child: Material(
-        color: enabled ? AppColors.orange : AppColors.navyHigh,
+        color: enabled ? AppColors.amber : AppColors.navyHigh,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

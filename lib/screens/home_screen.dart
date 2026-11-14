@@ -177,7 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Icon(
                   Icons.bolt_rounded,
                   size: 18,
-                  color: AppColors.orange,
+                  color: AppColors.amber,
                 ),
               ],
             ),
@@ -206,62 +206,78 @@ class _RecentCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: hasDocument ? onOpen : null,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: colorScheme.primary,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              Icons.picture_as_pdf_rounded,
-              size: 24,
-              color: colorScheme.onPrimary,
-            ),
+        // The whole box resumes the document.
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: colorScheme.outlineVariant),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  hasDocument ? name : 'No recent document',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: colorScheme.primary,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  hasDocument
-                      ? 'Pick up where you left off'
-                      : 'Open a PDF to start hands-free reading',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                child: Icon(
+                  Icons.picture_as_pdf_rounded,
+                  size: 24,
+                  color: colorScheme.onPrimary,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hasDocument ? name : 'No recent document',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      hasDocument
+                          ? 'Pick up where you left off'
+                          : 'Open a PDF to start hands-free reading',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasDocument) ...[
+                const SizedBox(width: 10),
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: colorScheme.onPrimary,
+                    size: 24,
                   ),
                 ),
               ],
-            ),
+            ],
           ),
-          if (hasDocument) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              onPressed: onOpen,
-              tooltip: 'Continue reading',
-              icon: const Icon(Icons.play_arrow_rounded),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -278,13 +294,16 @@ class _SpeedCard extends StatelessWidget {
     return Consumer<PdfViewerProvider>(
       builder: (context, provider, _) {
         return Container(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+          constraints: const BoxConstraints(minHeight: 168),
           decoration: BoxDecoration(
             color: colorScheme.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(22),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 children: [

@@ -20,10 +20,10 @@ ThemeData appTheme(Brightness brightness) {
 
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: AppColors.orange,
+        seedColor: AppColors.amber,
         brightness: brightness,
       ).copyWith(
-        primary: AppColors.orange,
+        primary: AppColors.amber,
         onPrimary: AppColors.navy,
         secondary: isDark ? AppColors.tan : AppColors.navy,
         onSecondary: isDark ? AppColors.navy : AppColors.tan,

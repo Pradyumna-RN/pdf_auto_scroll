@@ -6,7 +6,7 @@ class AppColors {
 
   static const Color tan = Color(0xFFE6D5B7);
   static const Color navy = Color(0xFF1E223D);
-  static const Color orange = Color(0xFFF54F1B);
+  static const Color amber = Color(0xFFFFA649);
 
   // Derived solids for layering (no translucency, no gradients).
   static const Color tanLow = Color(0xFFEFE3C6); // panel on tan
