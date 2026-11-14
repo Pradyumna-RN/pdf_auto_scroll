@@ -719,16 +719,6 @@ class _BottomControls extends StatelessWidget {
                                 letterSpacing: -0.3,
                               ),
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${provider.speedLabel}  ·  ${provider.paceLabel}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelLarge?.copyWith(
-                                color: AppColors.tanMuted,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -784,6 +774,13 @@ class _BottomControls extends StatelessWidget {
                           style: textTheme.labelLarge?.copyWith(
                             color: AppColors.tanMuted,
                             fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          provider.speedLabel,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: AppColors.amber,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         Text(
