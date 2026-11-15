@@ -396,6 +396,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   }
 
   /// Scrolls to the given occurrence. Used by the up/down match navigator.
+  ///
+  /// Works across page boundaries, keeps the current zoom untouched, and
+  /// brings the match into view on both axes (at 2x+ the target can be far
+  /// off-screen horizontally even when the page is right).
   void _scrollToFindMatch(int index) {
     if (_findMatches.isEmpty || _pageHeights.isEmpty) return;
     if (index < 0 || index >= _findTotal) return;
@@ -413,11 +417,41 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
     final pageTop = _pageTops[pageIndex];
     final pageHeight = _pageHeights[pageIndex];
-    final center = pageTop + (match.y + match.h / 2) * pageHeight;
-    final position = _scrollController.position;
-    final viewport = position.viewportDimension;
-    final target = (center - viewport / 2).clamp(0.0, position.maxScrollExtent);
-    _scrollController.jumpTo(target);
+    final viewport = _scrollController.hasClients
+        ? _scrollController.position.viewportDimension
+        : _viewportSize.height;
+    final centerY = pageTop + (match.y + match.h / 2) * pageHeight;
+    final maxY = _scrollController.hasClients
+        ? _scrollController.position.maxScrollExtent
+        : (_contentExtent - viewport).clamp(0.0, double.infinity);
+    final targetY = (centerY - viewport / 2).clamp(0.0, maxY);
+
+    // Horizontal: keep the zoomed page where it is unless the match is
+    // actually outside the current window, then centre it.
+    final pageWidth = _baseWidth * _zoom;
+    final viewportWidth = _viewportSize.width;
+    final maxX = (_layoutExtentWidth - viewportWidth).clamp(
+      0.0,
+      double.infinity,
+    );
+    if (maxX > 0 && _hScrollController.hasClients) {
+      final position = _hScrollController.position;
+      final centerX = _horizontalPadding + (match.x + match.w / 2) * pageWidth;
+      final visibleLeft = position.pixels;
+      final left = centerX - match.w * pageWidth / 2;
+      final right = centerX + match.w * pageWidth / 2;
+      if (left < visibleLeft || right > visibleLeft + viewportWidth) {
+        final targetX = (centerX - viewportWidth / 2).clamp(0.0, maxX);
+        position.applyContentDimensions(0.0, maxX);
+        position.jumpTo(targetX);
+      }
+    }
+
+    if (_scrollController.hasClients) {
+      final position = _scrollController.position;
+      position.applyContentDimensions(0.0, maxY);
+      position.jumpTo(targetY);
+    }
     _currentPage.value = pageIndex + 1;
   }
 
@@ -473,7 +507,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     _layoutWidth = contentWidth;
     _layoutRevision = _provider.documentRevision;
     _layoutExtentWidth = contentWidth + _horizontalPadding * 2;
-    _contentExtent = aspects.isEmpty ? 0 : y - gap + 150;
+    // Every row carries its own bottom gap (itemExtentBuilder), then the list
+    // adds 150px of trailing room, so the extent is y + 150. Keeping this in
+    // sync with the list is what makes exact search jumps possible.
+    _contentExtent = aspects.isEmpty ? 0 : y + 150;
   }
 
   // ---------------------------------------------------------------------------
@@ -799,6 +836,12 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                       ? const NeverScrollableScrollPhysics()
                       : const ClampingScrollPhysics(),
                   padding: const EdgeInsets.only(top: _topPadding, bottom: 150),
+                  // Every page height is known up front, so give the sliver the
+                  // exact extent of each row. Without this, offsets for pages
+                  // that are not built yet are estimates, and jumping to a
+                  // search hit on a distant page lands on the wrong spot.
+                  itemExtentBuilder: (index, _) =>
+                      _pageHeights[index] + _pageGap * _zoom,
                   scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
                   itemCount: _pageHeights.length,
                   itemBuilder: (context, index) {
@@ -810,8 +853,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                     final activeFindMatchId = _findTotal == 0 || _findIndex < 0
                         ? -1
                         : _findIndex;
-                    return Padding(
-                      padding: EdgeInsets.only(bottom: _pageGap * _zoom),
+                    // The row is a page plus the gap below it; keep the page
+                    // pinned to the top of that slot.
+                    return Align(
+                      alignment: Alignment.topCenter,
                       child: RepaintBoundary(
                         child: _PdfPageView(
                           provider: _provider,
