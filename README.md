@@ -21,6 +21,11 @@ A distraction-free Android PDF reader with hands-free, frame-accurate auto-scrol
 - Registers as a PDF viewer, so it can be set as the default app for opening
   PDFs from any file manager, browser or download.
 - Remembers your speed and the last opened PDF.
+- Material 3 Expressive design: superellipse surfaces, heavy tight typography,
+  palette-tinted soft shadows and tonal gradients instead of flat panels.
+- Three-color palette (Surface / Panels / Accent) is live-editable: double-tap
+  the home logo to open the hidden menu with a color wheel, presets and hex
+  fields. Everything, including the status bar, follows the Panels color.
 
 ## Build
 
@@ -34,7 +39,9 @@ The release APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
 
 ## Project layout
 
-- `lib/main.dart` – app shell and themes.
+- `lib/main.dart` – app shell, Material 3 Expressive theme and palette roles.
+- `lib/theme/expressive.dart` – shared shape, shadow and motion tokens.
+- `lib/theme/palette.dart` – the three user colors and derived tints.
 - `lib/screens/home_screen.dart` – landing screen with recent document and speed controls.
 - `lib/screens/pdf_viewer_screen.dart` – reader UI, auto-scroll engine, side scrubber, Google Drive-style find bar and match highlighting.
 - `lib/providers/pdf_viewer_provider.dart` – PDF loading, page rendering cache, speed/playback state.
