@@ -282,14 +282,16 @@ class _RecentCard extends StatelessWidget {
     return Container(
       decoration: ShapeDecoration(
         shape: shape,
-        // Navy warmed toward the paper tone at the far corner, so the card
-        // reads as a lit block instead of a flat rectangle.
+        // Lit from the left edge: the warm paper tone bleeds into the navy and
+        // fades out across the card, so the resume row sits on the lighter side.
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          stops: const <double>[0, 0.55, 1],
           colors: [
-            Color.lerp(palette.navy, palette.tan, 0.02)!,
-            Color.lerp(palette.navy, palette.tan, 0.14)!,
+            Color.lerp(palette.navy, palette.tan, 0.20)!,
+            Color.lerp(palette.navy, palette.tan, 0.08)!,
+            palette.navy,
           ],
         ),
         shadows: Expressive.floatingShadow(
