@@ -25,6 +25,10 @@ class MainActivity : FlutterActivity() {
     private var findSession: PdfFindSession? = null
     private var findSessionPath: String? = null
 
+    // Serializes searches: concurrent text extraction for one document is both
+    // wasteful and racy (two threads could each build a session).
+    private val findExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
@@ -130,13 +134,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onDestroy() {
+        findExecutor.shutdownNow()
+        findSession?.close()
+        findSession = null
+        findSessionPath = null
+        super.onDestroy()
+    }
+
     /**
      * Finds all occurrences of [query] in the PDF. Runs on a worker thread so
      * large documents never block the UI; results come back as rectangles for
      * the highlight overlay.
      */
     private fun findMatches(path: String, query: String, result: MethodChannel.Result) {
-        Thread {
+        findExecutor.execute {
             try {
                 if (findSession == null || findSessionPath != path) {
                     findSession?.close()
@@ -157,6 +169,6 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             }
-        }.start()
+        }
     }
 }

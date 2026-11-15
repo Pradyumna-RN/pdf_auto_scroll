@@ -67,7 +67,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   // Find (Google Drive-style find-in-page overlay).
   bool _findOpen = false;
   String _findQuery = '';
-  int _findIndex = -1; // 0-based index into _findMatches
+  int _findIndex = -1; // 0-based index into the logical matches
+  int _findTotal = 0; // number of logical occurrences (not rects)
   List<PdfFindMatch> _findMatches = const [];
   bool _findSearching = false;
   Timer? _findDebounce;
@@ -185,6 +186,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       _findDebounce?.cancel();
       _findQuery = '';
       _findIndex = -1;
+      _findTotal = 0;
       _findMatches = const [];
       _findController.clear();
       _findSearching = false;
@@ -316,10 +318,13 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   void _closeFind() {
     _findDebounce?.cancel();
+    _findFocus.unfocus();
+    FocusScope.of(context).unfocus();
     setState(() {
       _findOpen = false;
       _findQuery = '';
       _findIndex = -1;
+      _findTotal = 0;
       _findMatches = const [];
       _findController.clear();
     });
@@ -335,6 +340,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       setState(() {
         _findQuery = '';
         _findIndex = -1;
+        _findTotal = 0;
         _findMatches = const [];
         _findSearching = false;
       });
@@ -342,35 +348,64 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     }
 
     setState(() => _findSearching = true);
-    _findDebounce = Timer(const Duration(milliseconds: 350), () async {
-      try {
-        final matches = await PdfSearchService.instance.findMatches(
-          path: _provider.filePath ?? '',
-          query: trimmed,
-        );
-        if (!mounted || revision != _findRevision) return;
-        _findQuery = trimmed;
-        setState(() {
-          _findMatches = matches;
-          _findIndex = matches.isEmpty ? -1 : 0;
-          _findSearching = false;
-        });
-        if (_findIndex >= 0) _scrollToFindMatch(_findIndex);
-      } catch (_) {
-        if (!mounted || revision != _findRevision) return;
-        setState(() {
-          _findMatches = const [];
-          _findIndex = -1;
-          _findSearching = false;
-        });
-      }
-    });
+    _findDebounce = Timer(
+      const Duration(milliseconds: 300),
+      () => _runFind(trimmed, revision),
+    );
   }
 
-  /// Scrolls to the given match. Used by the up/down match navigator.
+  /// Runs the search immediately (used by the keyboard's search key).
+  void _submitFind(String value) {
+    _findDebounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    final revision = ++_findRevision;
+    setState(() => _findSearching = true);
+    _runFind(trimmed, revision);
+  }
+
+  Future<void> _runFind(String query, int revision) async {
+    try {
+      final matches = await PdfSearchService.instance.findMatches(
+        path: _provider.filePath ?? '',
+        query: query,
+      );
+      if (!mounted || revision != _findRevision) return;
+      // Rects are emitted per visual line, so the number of occurrences is
+      // the last match id + 1 (ids are assigned in reading order).
+      final total = matches.isEmpty ? 0 : matches.last.match + 1;
+      _findQuery = query;
+      setState(() {
+        _findMatches = matches;
+        _findTotal = total;
+        _findIndex = total == 0 ? -1 : 0;
+        _findSearching = false;
+      });
+      if (_findIndex >= 0) _scrollToFindMatch(_findIndex);
+    } catch (_) {
+      if (!mounted || revision != _findRevision) return;
+      setState(() {
+        _findMatches = const [];
+        _findTotal = 0;
+        _findIndex = -1;
+        _findSearching = false;
+      });
+    }
+  }
+
+  /// Scrolls to the given occurrence. Used by the up/down match navigator.
   void _scrollToFindMatch(int index) {
     if (_findMatches.isEmpty || _pageHeights.isEmpty) return;
-    final match = _findMatches[index];
+    if (index < 0 || index >= _findTotal) return;
+    PdfFindMatch? match;
+    for (final candidate in _findMatches) {
+      if (candidate.match == index) {
+        match = candidate;
+        break;
+      }
+    }
+    if (match == null) return;
+
     final pageIndex = match.page - 1;
     if (pageIndex < 0 || pageIndex >= _pageTops.length) return;
 
@@ -385,11 +420,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   }
 
   void _stepFindMatch(int delta) {
-    if (_findMatches.isEmpty) return;
-    final count = _findMatches.length;
+    if (_findTotal == 0) return;
     final next = _findIndex < 0
-        ? (delta > 0 ? 0 : count - 1)
-        : (_findIndex + delta) % count;
+        ? (delta > 0 ? 0 : _findTotal - 1)
+        : (_findIndex + delta) % _findTotal;
     setState(() => _findIndex = next);
     _scrollToFindMatch(next);
   }
@@ -652,26 +686,30 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.topCenter,
-              child: _Chrome(
-                visible: _findOpen,
-                fromTop: true,
-                child: _FindBar(
-                  controller: _findController,
-                  focusNode: _findFocus,
-                  query: _findQuery,
-                  searching: _findSearching,
-                  total: _findMatches.length,
-                  index: _findIndex,
-                  onChanged: _updateFindQuery,
-                  onSubmitted: (_) => _stepFindMatch(1),
-                  onPrevious: () => _stepFindMatch(-1),
-                  onNext: () => _stepFindMatch(1),
-                  onClose: _closeFind,
+            // The find bar is only mounted while open: keeping a TextField in
+            // the tree (even faded out) let autofocus pop the keyboard the
+            // moment the reader opened.
+            if (_findOpen)
+              Align(
+                alignment: Alignment.topCenter,
+                child: _Chrome(
+                  visible: true,
+                  fromTop: true,
+                  child: _FindBar(
+                    controller: _findController,
+                    focusNode: _findFocus,
+                    query: _findQuery,
+                    searching: _findSearching,
+                    total: _findTotal,
+                    index: _findIndex,
+                    onChanged: _updateFindQuery,
+                    onSubmitted: _submitFind,
+                    onPrevious: () => _stepFindMatch(-1),
+                    onNext: () => _stepFindMatch(1),
+                    onClose: _closeFind,
+                  ),
                 ),
               ),
-            ),
 
             // Bottom controls
             Align(
@@ -796,10 +834,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                     for (final match in _findMatches) {
                       if (match.page == page) pageHighlights.add(match);
                     }
-                    final activeFindMatch =
-                        _findMatches.isEmpty || _findIndex < 0
-                        ? null
-                        : _findMatches[_findIndex];
+                    final activeFindMatchId = _findTotal == 0 || _findIndex < 0
+                        ? -1
+                        : _findIndex;
                     return Padding(
                       padding: EdgeInsets.only(bottom: _pageGap * _zoom),
                       child: RepaintBoundary(
@@ -809,9 +846,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                           width: pageWidth,
                           height: _pageHeights[index],
                           highlights: pageHighlights,
-                          activeHighlight: activeFindMatch?.page == page
-                              ? activeFindMatch
-                              : null,
+                          activeMatchId: activeFindMatchId,
                         ),
                       ),
                     );
@@ -1386,7 +1421,7 @@ class _PdfPageView extends StatelessWidget {
     required this.width,
     required this.height,
     this.highlights = const <PdfFindMatch>[],
-    this.activeHighlight,
+    this.activeMatchId = -1,
   });
 
   final PdfViewerProvider provider;
@@ -1394,13 +1429,12 @@ class _PdfPageView extends StatelessWidget {
   final double width;
   final double height;
   final List<PdfFindMatch> highlights;
-  final PdfFindMatch? activeHighlight;
+  final int activeMatchId;
 
   @override
   Widget build(BuildContext context) {
     final document = provider.document;
     final colorScheme = Theme.of(context).colorScheme;
-    final active = activeHighlight;
 
     return Container(
       width: width,
@@ -1450,47 +1484,28 @@ class _PdfPageView extends StatelessWidget {
                     );
                   },
                 ),
-          // Search highlights (drawn over the rasterized page).
-          if (highlights.isNotEmpty) ...[
-            // Non-active matches: soft translucent amber.
-            for (final match in highlights)
-              if (!identical(match, active))
-                Positioned(
-                  left: match.x * width,
-                  top: match.y * height,
-                  width: match.w * width,
-                  height: match.h * height,
-                  child: IgnorePointer(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-            // The active match: strong amber box.
-            if (activeHighlight != null)
-              // ignore: unnecessary_null_checks
-              Positioned(
-                left: activeHighlight!.x * width,
-                top: activeHighlight!.y * height,
-                width: activeHighlight!.w * width,
-                height: activeHighlight!.h * height,
-                child: IgnorePointer(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(2),
-                      border: Border.all(
-                        color: const Color(0xFF8A5A00),
-                        width: 1.5,
-                      ),
-                    ),
+          // Search highlights (drawn over the rasterized page). Every rect of
+          // the active occurrence gets the strong style.
+          for (final match in highlights)
+            Positioned(
+              left: match.x * width,
+              top: match.y * height,
+              width: match.w * width,
+              height: match.h * height,
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: match.match == activeMatchId
+                        ? Colors.amber.withValues(alpha: 0.6)
+                        : Colors.amber.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(2),
+                    border: match.match == activeMatchId
+                        ? Border.all(color: const Color(0xFF8A5A00), width: 1.5)
+                        : null,
                   ),
                 ),
               ),
-          ],
+            ),
         ],
       ),
     );
@@ -1685,7 +1700,6 @@ class _FindBar extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 focusNode: focusNode,
-                autofocus: true,
                 textInputAction: TextInputAction.search,
                 style: textTheme.bodyLarge?.copyWith(
                   fontWeight: FontWeight.w600,
@@ -1711,9 +1725,11 @@ class _FindBar extends StatelessWidget {
               )
             else if (hasQuery)
               Text(
-                hasMatches ? '$position/$total' : '0/0',
+                hasMatches ? '$position/$total' : 'No matches',
                 style: textTheme.labelLarge?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+                  color: hasMatches
+                      ? colorScheme.onSurfaceVariant
+                      : colorScheme.error,
                   fontWeight: FontWeight.w700,
                 ),
               ),

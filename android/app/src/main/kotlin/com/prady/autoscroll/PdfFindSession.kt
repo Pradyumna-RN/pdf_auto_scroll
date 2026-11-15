@@ -5,7 +5,6 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
-import java.util.Locale
 
 import android.util.Log
 import java.util.ArrayList
@@ -26,6 +25,12 @@ class PdfFindSession(path: String) {
         val text: String,
         // For every char in `text`, either a TextPosition or null (synthetic space).
         val charPositions: List<TextPosition?>,
+        // Char indices in `text` that are hard line breaks (not word spaces).
+        val lineBreaks: Set<Int>,
+        // Whitespace-collapsed, lowercased text used for matching.
+        val searchText: String,
+        // Maps every `searchText` char back to a char index in `text`.
+        val searchIndex: IntArray,
     )
 
     private val pages: List<PageData> = try {
@@ -96,7 +101,17 @@ class PdfFindSession(path: String) {
         rawGlyphs: List<TextPosition>,
     ): PageData {
         if (rawGlyphs.isEmpty() || width <= 0f || height <= 0f) {
-            return PageData(index, width.coerceAtLeast(1f), height.coerceAtLeast(1f), rotation, "", emptyList())
+            return PageData(
+                index,
+                width.coerceAtLeast(1f),
+                height.coerceAtLeast(1f),
+                rotation,
+                "",
+                emptyList(),
+                emptySet(),
+                "",
+                IntArray(0),
+            )
         }
 
         // Group into lines by Y proximity (sorted by Y descending = reading order top→bottom).
@@ -121,6 +136,7 @@ class PdfFindSession(path: String) {
 
         val text = StringBuilder()
         val charPositions = ArrayList<TextPosition?>()
+        val lineBreaks = HashSet<Int>()
 
         lines.forEachIndexed { lineIdx, line ->
             // Lines are already sorted top→bottom; emit them in that order.
@@ -138,11 +154,98 @@ class PdfFindSession(path: String) {
             }
             if (lineIdx != lines.size - 1) {
                 text.append('\n')
+                lineBreaks.add(text.length - 1)
                 charPositions.add(null)
             }
         }
 
-        return PageData(index, width, height, rotation, text.toString(), charPositions)
+        val search = buildSearchIndex(text)
+        return PageData(
+            index,
+            width,
+            height,
+            rotation,
+            text.toString(),
+            charPositions,
+            lineBreaks,
+            search.first,
+            search.second,
+        )
+    }
+
+    /**
+     * Produces the text actually matched against. Comparing raw extracted text
+     * makes ordinary queries fail whenever the phrase wraps onto the next line
+     * (PDFs put a newline there) or a word is hyphenated at the margin. Here
+     * whitespace runs collapse to a single space, line-break hyphens are
+     * dropped, and everything is lowercased. [IntArray] keeps the mapping back
+     * to the original char indices so a match can still be turned into rects.
+     */
+    private fun buildSearchIndex(raw: StringBuilder): Pair<String, IntArray> {
+        val sb = StringBuilder(raw.length)
+        val map = ArrayList<Int>(raw.length)
+        var pendingSpace = false
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            when {
+                ch == '\r' -> i++
+                ch.isWhitespace() -> {
+                    if (sb.isNotEmpty()) pendingSpace = true
+                    i++
+                }
+                ch == '\u00AD' -> {
+                    // Soft hyphen: not part of the word.
+                    pendingSpace = false
+                    i++
+                }
+                isHyphenAtBreak(raw, i) -> {
+                    // "hyphen-\nated" searches as "hyphenated".
+                    pendingSpace = false
+                    i++
+                    while (i < raw.length && raw[i].isWhitespace()) i++
+                }
+                else -> {
+                    if (pendingSpace) {
+                        sb.append(' ')
+                        map.add(i)
+                        pendingSpace = false
+                    }
+                    sb.append(ch.lowercaseChar())
+                    map.add(i)
+                    i++
+                }
+            }
+        }
+        return sb.toString() to map.toIntArray()
+    }
+
+    private fun isHyphenAtBreak(text: CharSequence, index: Int): Boolean {
+        if (text[index] != '-' && text[index] != '\u2010') return false
+        val next = index + 1
+        if (next >= text.length) return false
+        val c = text[next]
+        return c == '\n' || c == '\r' || c.isWhitespace()
+    }
+
+    /** Normalizes a query the same way page text is normalized for matching. */
+    private fun normalizeQuery(query: String): String {
+        val sb = StringBuilder(query.length)
+        var pendingSpace = false
+        for (ch in query) {
+            when {
+                ch.isWhitespace() -> if (sb.isNotEmpty()) pendingSpace = true
+                ch == '\u00AD' -> Unit
+                else -> {
+                    if (pendingSpace) {
+                        sb.append(' ')
+                        pendingSpace = false
+                    }
+                    sb.append(ch.lowercaseChar())
+                }
+            }
+        }
+        return sb.toString()
     }
 
     data class Match(
@@ -155,23 +258,30 @@ class PdfFindSession(path: String) {
     )
 
     fun findAll(query: String): List<Map<String, Any>> {
-        val needle = query.lowercase(Locale.ROOT).trim()
+        val needle = normalizeQuery(query).trim()
         if (needle.isEmpty() || pages.isEmpty()) return emptyList()
 
         val matches = ArrayList<Map<String, Any>>()
+        var matchId = 0
         for (page in pages) {
-            if (page.text.isEmpty()) continue
-            val lower = page.text.lowercase(Locale.ROOT)
+            if (page.searchText.isEmpty()) continue
+            val haystack = page.searchText
             var searchFrom = 0
             while (true) {
-                val start = lower.indexOf(needle, searchFrom)
+                val start = haystack.indexOf(needle, searchFrom)
                 if (start < 0) break
                 val end = start + needle.length
-                val rects = rectForRange(page, start until end)
+
+                // A whole phrase that wrapped across lines is one match split
+                // into several rectangles, all sharing the same match id.
+                val originalStart = page.searchIndex[start]
+                val originalEnd = page.searchIndex[end - 1] + 1
+                val rects = rectForRange(page, originalStart until originalEnd)
                 for (rect in rects) {
                     matches.add(
                         mapOf(
                             "page" to page.index + 1,
+                            "match" to matchId,
                             "x" to rect[0],
                             "y" to rect[1],
                             "w" to rect[2],
@@ -180,8 +290,9 @@ class PdfFindSession(path: String) {
                         ),
                     )
                 }
+                matchId++
                 searchFrom = end
-                if (matches.size >= 500) return matches
+                if (matchId >= 500) return matches
             }
         }
         return matches
@@ -230,8 +341,11 @@ class PdfFindSession(path: String) {
         }
 
         for (index in range) {
-            val glyph = page.charPositions.getOrNull(index) ?: run {
-                flush()
+            val glyph = page.charPositions.getOrNull(index)
+            if (glyph == null) {
+                // A hard line break starts a new rectangle; a synthetic word
+                // space stays inside the current one.
+                if (index in page.lineBreaks) flush()
                 continue
             }
             val lineY = glyph.yDirAdj

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 class PdfFindMatch {
   const PdfFindMatch({
     required this.page,
+    required this.match,
     required this.x,
     required this.y,
     required this.w,
@@ -14,6 +15,10 @@ class PdfFindMatch {
 
   /// 1-based page number.
   final int page;
+
+  /// Identifier shared by every rectangle of one logical occurrence. A phrase
+  /// that wraps across lines yields several rects with the same [match].
+  final int match;
 
   /// Normalized left edge of the glyph run, in page widths.
   final double x;
@@ -56,6 +61,7 @@ class PdfSearchService {
           .map(
             (item) => PdfFindMatch(
               page: (item['page'] as num?)?.toInt() ?? 1,
+              match: (item['match'] as num?)?.toInt() ?? 0,
               x: (item['x'] as num?)?.toDouble() ?? 0,
               y: (item['y'] as num?)?.toDouble() ?? 0,
               w: (item['w'] as num?)?.toDouble() ?? 0,
