@@ -131,7 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           SafeArea(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
               children: [
                 Row(
                   children: [
@@ -142,10 +142,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       behavior: HitTestBehavior.opaque,
                       onDoubleTap: () => showPaletteSheet(context),
                       child: Container(
-                        width: 56,
-                        height: 56,
+                        width: 48,
+                        height: 48,
                         decoration: ShapeDecoration(
-                          shape: Expressive.shape(18),
+                          shape: Expressive.shape(16),
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
@@ -161,19 +161,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           shadows: Expressive.shadow(
                             palette.amber,
                             alpha: 0.38,
-                            blur: 18,
-                            y: 8,
+                            blur: 16,
+                            y: 7,
                             spread: -4,
                           ),
                         ),
                         child: Icon(
                           Icons.auto_stories_rounded,
                           color: palette.navy,
-                          size: 30,
+                          size: 26,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -183,16 +183,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.w900,
                               letterSpacing: -0.7,
-                              fontSize: 24,
+                              fontSize: 21,
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Text(
                             'HANDS-FREE READING',
                             style: textTheme.labelSmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: 1.8,
+                              letterSpacing: 1.6,
                             ),
                           ),
                         ],
@@ -200,25 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 30),
-                Text(
-                  'Read\nhands-free.',
-                  style: textTheme.displaySmall?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    height: 0.98,
-                    letterSpacing: -1.4,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'One page every minute, at any pace you like. '
-                  'The page moves, you read.',
-                  style: textTheme.bodyLarge?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 Selector<PdfViewerProvider, ({String? path, String name})>(
                   selector: (_, provider) => (
                     path: provider.recentPath,
@@ -235,7 +217,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(
@@ -244,13 +226,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     boxShadow: Expressive.shadow(
                       palette.amber,
                       alpha: 0.34,
-                      blur: 24,
-                      y: 10,
+                      blur: 22,
+                      y: 9,
                       spread: -6,
                     ),
                   ),
                   child: SizedBox(
-                    height: 60,
+                    height: 54,
                     child: FilledButton.icon(
                       onPressed: _picking ? null : _pickAndOpen,
                       icon: _picking
@@ -262,25 +244,25 @@ class _HomeScreenState extends State<HomeScreen> {
                                 color: colorScheme.onPrimary,
                               ),
                             )
-                          : const Icon(Icons.folder_open_rounded, size: 22),
+                          : const Icon(Icons.folder_open_rounded, size: 20),
                       label: Text(_picking ? 'Opening…' : 'Open PDF'),
                     ),
                   ),
                 ),
-                const SizedBox(height: 34),
+                const SizedBox(height: 26),
                 Row(
                   children: [
                     Text(
                       'Reading controls',
-                      style: textTheme.titleLarge?.copyWith(
+                      style: textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
+                        letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Container(
-                      width: 10,
-                      height: 10,
+                      width: 8,
+                      height: 8,
                       decoration: BoxDecoration(
                         color: palette.amber,
                         shape: BoxShape.circle,
@@ -288,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 const _SpeedCard(),
               ],
             ),
@@ -315,7 +297,7 @@ class _RecentCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shape = Expressive.shape(Expressive.radiusXLarge);
+    final shape = Expressive.shape(Expressive.radiusLarge);
 
     return Container(
       decoration: ShapeDecoration(
@@ -333,8 +315,8 @@ class _RecentCard extends StatelessWidget {
         shadows: Expressive.floatingShadow(
           palette.navy,
           alpha: isDark ? 0.6 : 0.22,
-          blur: 34,
-          y: 16,
+          blur: 30,
+          y: 14,
         ),
       ),
       child: Material(
@@ -344,7 +326,7 @@ class _RecentCard extends StatelessWidget {
         child: InkWell(
           onTap: onOpen,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -352,19 +334,19 @@ class _RecentCard extends StatelessWidget {
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+                        horizontal: 9,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: palette.amber,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         hasDocument ? 'RECENT' : 'START HERE',
                         style: textTheme.labelSmall?.copyWith(
                           color: palette.navy,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
+                          letterSpacing: 1.1,
                         ),
                       ),
                     ),
@@ -373,38 +355,36 @@ class _RecentCard extends StatelessWidget {
                       hasDocument
                           ? Icons.arrow_outward_rounded
                           : Icons.folder_open_rounded,
-                      size: 20,
+                      size: 19,
                       color: palette.tanMuted,
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 Text(
                   hasDocument ? name : 'No recent document',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.headlineSmall?.copyWith(
+                  style: textTheme.titleLarge?.copyWith(
                     color: palette.tan,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: -0.6,
+                    letterSpacing: -0.4,
                     height: 1.15,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   hasDocument
                       ? 'Pick up exactly where you stopped reading.'
                       : 'Any PDF you open lands here, ready to resume.',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: palette.tanMuted,
-                  ),
+                  style: textTheme.bodySmall?.copyWith(color: palette.tanMuted),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     Container(
-                      width: 58,
-                      height: 58,
+                      width: 50,
+                      height: 50,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: LinearGradient(
@@ -422,8 +402,8 @@ class _RecentCard extends StatelessWidget {
                         boxShadow: Expressive.shadow(
                           palette.amber,
                           alpha: 0.36,
-                          blur: 20,
-                          y: 8,
+                          blur: 18,
+                          y: 7,
                           spread: -5,
                         ),
                       ),
@@ -432,16 +412,16 @@ class _RecentCard extends StatelessWidget {
                             ? Icons.play_arrow_rounded
                             : Icons.add_rounded,
                         color: palette.navy,
-                        size: 32,
+                        size: 28,
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         hasDocument ? 'Resume reading' : 'Choose a PDF',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleMedium?.copyWith(
+                        style: textTheme.titleSmall?.copyWith(
                           color: palette.tan,
                           fontWeight: FontWeight.w800,
                         ),
@@ -450,7 +430,7 @@ class _RecentCard extends StatelessWidget {
                     Icon(
                       Icons.chevron_right_rounded,
                       color: palette.tanMuted,
-                      size: 26,
+                      size: 24,
                     ),
                   ],
                 ),
@@ -477,64 +457,78 @@ class _SpeedCard extends StatelessWidget {
       builder: (context, provider, _) {
         return Material(
           color: palette.amber,
-          shape: Expressive.shape(Expressive.radiusXLarge),
+          shape: Expressive.shape(Expressive.radiusLarge),
           clipBehavior: Clip.antiAlias,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'SPEED',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: palette.navy.withValues(alpha: 0.62),
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.8,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'SPEED',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: palette.navy.withValues(alpha: 0.62),
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.6,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          provider.speedLabel,
-                          style: textTheme.displaySmall?.copyWith(
-                            color: palette.navy,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -1.8,
-                            height: 1,
+                          const SizedBox(height: 1),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              provider.speedLabel,
+                              maxLines: 1,
+                              style: textTheme.headlineMedium?.copyWith(
+                                color: palette.navy,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -1.4,
+                                height: 1,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    const Spacer(),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'PACE',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: palette.navy.withValues(alpha: 0.62),
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.8,
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'PACE',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: palette.navy.withValues(alpha: 0.62),
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.6,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          provider.paceLabel,
-                          style: textTheme.labelLarge?.copyWith(
-                            color: palette.navy,
-                            fontWeight: FontWeight.w800,
+                          const SizedBox(height: 3),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              provider.paceLabel,
+                              maxLines: 1,
+                              style: textTheme.labelLarge?.copyWith(
+                                color: palette.navy,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 2),
                 SliderTheme(
                   data: SliderTheme.of(context).copyWith(
                     activeTrackColor: palette.navy,
@@ -550,17 +544,22 @@ class _SpeedCard extends StatelessWidget {
                     onChanged: provider.setSpeed,
                   ),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                const SizedBox(height: 8),
+                // One row, evenly divided: the five presets always fit without
+                // wrapping on narrow phones.
+                Row(
                   children: [
-                    for (final preset in _presets)
-                      _SpeedPreset(
-                        value: preset,
-                        selected: (provider.speed - preset).abs() < 0.005,
-                        onTap: () => provider.setSpeed(preset),
+                    for (var i = 0; i < _presets.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: _SpeedPreset(
+                          value: _presets[i],
+                          selected:
+                              (provider.speed - _presets[i]).abs() < 0.005,
+                          onTap: () => provider.setSpeed(_presets[i]),
+                        ),
                       ),
+                    ],
                   ],
                 ),
               ],
@@ -598,10 +597,11 @@ class _SpeedPreset extends StatelessWidget {
       child: AnimatedContainer(
         duration: Expressive.settleDuration,
         curve: Expressive.settle,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? palette.navy : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: selected
                 ? palette.navy
@@ -610,9 +610,12 @@ class _SpeedPreset extends StatelessWidget {
         ),
         child: Text(
           _label,
+          maxLines: 1,
+          textAlign: TextAlign.center,
           style: textTheme.labelLarge?.copyWith(
             color: selected ? palette.tan : palette.navy,
             fontWeight: FontWeight.w800,
+            fontSize: 13,
           ),
         ),
       ),

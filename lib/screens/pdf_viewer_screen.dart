@@ -1032,7 +1032,7 @@ class _TopBar extends StatelessWidget {
           shape: shape,
           clipBehavior: Clip.antiAlias,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 10, 0),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1674,7 +1674,6 @@ class _PdfPageView extends StatelessWidget {
   Widget build(BuildContext context) {
     final document = provider.document;
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       width: width,
@@ -1682,16 +1681,9 @@ class _PdfPageView extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-        ),
-        boxShadow: Expressive.shadow(
-          colorScheme.onSurface,
-          alpha: isDark ? 0.55 : 0.16,
-          blur: 26,
-          y: 12,
-          spread: -8,
         ),
       ),
       child: Stack(
