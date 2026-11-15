@@ -70,6 +70,11 @@ void main() {
       expect(top, closeTo(tops.first, 0.5));
     }
 
+    // The pace block is flush right: label and value share a right edge.
+    final paceLabel = tester.getRect(find.text('PACE'));
+    final paceValue = tester.getRect(find.text(provider.paceLabel));
+    expect(paceLabel.right, closeTo(paceValue.right, 0.5));
+
     provider.dispose();
   });
 }

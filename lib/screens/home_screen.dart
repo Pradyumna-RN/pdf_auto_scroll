@@ -109,26 +109,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          // Warm halo behind the header: a single soft radial wash, no noise.
-          Positioned(
-            top: -150,
-            right: -110,
-            child: IgnorePointer(
-              child: Container(
-                width: 360,
-                height: 360,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      palette.amber.withValues(alpha: 0.26),
-                      palette.amber.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
           SafeArea(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
@@ -499,31 +479,35 @@ class _SpeedCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            'PACE',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: palette.navy.withValues(alpha: 0.62),
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.6,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              provider.paceLabel,
-                              maxLines: 1,
-                              style: textTheme.labelLarge?.copyWith(
-                                color: palette.navy,
-                                fontWeight: FontWeight.w800,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              'PACE',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: palette.navy.withValues(alpha: 0.62),
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.6,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 3),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                provider.paceLabel,
+                                maxLines: 1,
+                                style: textTheme.labelLarge?.copyWith(
+                                  color: palette.navy,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
