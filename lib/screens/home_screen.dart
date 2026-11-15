@@ -275,30 +275,25 @@ class _RecentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     final palette = context.watch<PaletteController>().palette;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shape = Expressive.shape(Expressive.radiusLarge);
+    final shape = Expressive.shape(
+      28,
+      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.8)),
+    );
 
     return Container(
       decoration: ShapeDecoration(
         shape: shape,
-        // Lit from both edges: the warm paper tone bleeds in at each side and
-        // settles to solid navy through the middle, mirroring the lighting.
-        gradient: LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          stops: const <double>[0, 0.5, 1],
-          colors: [
-            Color.lerp(palette.navy, palette.tan, 0.20)!,
-            palette.navy,
-            Color.lerp(palette.navy, palette.tan, 0.20)!,
-          ],
-        ),
+        // A paper card, not a color block: the document itself is the hero, so
+        // the surface stays quiet and a navy cover plus action bar carry it.
+        color: scheme.surfaceContainerLowest,
         shadows: Expressive.floatingShadow(
           palette.navy,
-          alpha: isDark ? 0.6 : 0.22,
-          blur: 30,
-          y: 14,
+          alpha: isDark ? 0.55 : 0.14,
+          blur: 26,
+          y: 12,
         ),
       ),
       child: Material(
@@ -310,115 +305,184 @@ class _RecentCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
+                    _DocumentCover(hasDocument: hasDocument, palette: palette),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: palette.amber,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                hasDocument ? 'RECENT' : 'START HERE',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            hasDocument ? name : 'No recent document',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleLarge?.copyWith(
+                              color: scheme.onSurface,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.4,
+                              height: 1.12,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            hasDocument
+                                ? 'Pick up exactly where you stopped reading.'
+                                : 'Any PDF you open lands here, ready to resume.',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
                       ),
-                      decoration: BoxDecoration(
-                        color: palette.amber,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        hasDocument ? 'RECENT' : 'START HERE',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: palette.navy,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.1,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    Icon(
-                      hasDocument
-                          ? Icons.arrow_outward_rounded
-                          : Icons.folder_open_rounded,
-                      size: 19,
-                      color: palette.tanMuted,
                     ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  hasDocument ? name : 'No recent document',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.titleLarge?.copyWith(
-                    color: palette.tan,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.4,
-                    height: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  hasDocument
-                      ? 'Pick up exactly where you stopped reading.'
-                      : 'Any PDF you open lands here, ready to resume.',
-                  style: textTheme.bodySmall?.copyWith(color: palette.tanMuted),
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color.lerp(
-                              palette.amber,
-                              const Color(0xFFFFFFFF),
-                              0.14,
-                            )!,
-                            Color.lerp(palette.amber, palette.navy, 0.12)!,
-                          ],
-                        ),
-                        boxShadow: Expressive.shadow(
-                          palette.amber,
-                          alpha: 0.36,
-                          blur: 18,
-                          y: 7,
-                          spread: -5,
-                        ),
-                      ),
-                      child: Icon(
-                        hasDocument
-                            ? Icons.play_arrow_rounded
-                            : Icons.add_rounded,
-                        color: palette.navy,
-                        size: 28,
+                PressableScale(
+                  onTap: onOpen,
+                  pressedScale: 0.97,
+                  semanticLabel: hasDocument
+                      ? 'Resume reading'
+                      : 'Choose a PDF',
+                  child: Container(
+                    height: 50,
+                    decoration: ShapeDecoration(
+                      shape: Expressive.shape(16),
+                      color: scheme.inverseSurface,
+                      shadows: Expressive.shadow(
+                        scheme.inverseSurface,
+                        alpha: isDark ? 0.35 : 0.24,
+                        blur: 16,
+                        y: 7,
+                        spread: -4,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        hasDocument ? 'Resume reading' : 'Choose a PDF',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleSmall?.copyWith(
-                          color: palette.tan,
-                          fontWeight: FontWeight.w800,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          hasDocument
+                              ? Icons.play_arrow_rounded
+                              : Icons.add_rounded,
+                          size: 21,
+                          color: scheme.inversePrimary,
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Text(
+                          hasDocument ? 'Resume reading' : 'Choose a PDF',
+                          style: textTheme.titleSmall?.copyWith(
+                            color: scheme.onInverseSurface,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
                     ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: palette.tanMuted,
-                      size: 24,
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A miniature book cover for the recent document: navy board, amber spine and
+/// the document glyph in the paper color.
+class _DocumentCover extends StatelessWidget {
+  const _DocumentCover({required this.hasDocument, required this.palette});
+
+  final bool hasDocument;
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = Expressive.shape(14);
+
+    return Container(
+      width: 58,
+      height: 74,
+      decoration: ShapeDecoration(
+        shape: shape,
+        shadows: Expressive.shadow(
+          palette.navy,
+          alpha: 0.32,
+          blur: 14,
+          y: 6,
+          spread: -4,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color.lerp(palette.navy, palette.tan, 0.10)!,
+                      palette.navy,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // The amber spine is the one spot of accent on the cover.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 5,
+              child: ColoredBox(color: palette.amber),
+            ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 5),
+                child: Icon(
+                  hasDocument
+                      ? Icons.auto_stories_rounded
+                      : Icons.note_add_outlined,
+                  size: 24,
+                  color: palette.tan,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
