@@ -11,7 +11,9 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/pdf_viewer_provider.dart';
 import '../services/pdf_search_service.dart';
+import '../theme/expressive.dart';
 import '../theme/palette.dart';
+import '../widgets/pressable_scale.dart';
 
 /// A continuous PDF reader with a smooth, frame-driven auto scroller.
 ///
@@ -648,6 +650,26 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         bottom: false,
         child: Stack(
           children: [
+            // Soft vertical wash behind the document; keeps the paper feeling
+            // lit instead of pasted on a flat fill.
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      colorScheme.surface,
+                      Color.lerp(
+                        colorScheme.surface,
+                        colorScheme.surfaceDim,
+                        0.6,
+                      )!,
+                    ],
+                  ),
+                ),
+              ),
+            ),
             Positioned.fill(
               child: Listener(
                 behavior: HitTestBehavior.translucent,
@@ -929,13 +951,22 @@ class _Chrome extends StatelessWidget {
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedSlide(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: Expressive.enterDuration,
+        curve: Expressive.enter,
         offset: visible ? Offset.zero : Offset(0, fromTop ? -1.05 : 1.05),
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 180),
-          opacity: visible ? 1 : 0,
-          child: child,
+        child: AnimatedScale(
+          duration: Expressive.enterDuration,
+          curve: Expressive.settle,
+          alignment: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+          scale: visible ? 1 : 0.96,
+          child: AnimatedOpacity(
+            duration: visible
+                ? Expressive.enterDuration
+                : Expressive.exitDuration,
+            curve: visible ? Expressive.enter : Expressive.exit,
+            opacity: visible ? 1 : 0,
+            child: child,
+          ),
         ),
       ),
     );
@@ -961,87 +992,195 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
+    final palette = context.watch<PaletteController>().palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final shape = Expressive.shape(
+      Expressive.radiusLarge,
+      side: BorderSide(
+        color: colorScheme.outlineVariant.withValues(alpha: 0.7),
       ),
-      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              IconButton(
-                onPressed: onBack,
-                tooltip: 'Back',
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              Icon(
-                Icons.picture_as_pdf_rounded,
-                size: 22,
-                color: colorScheme.primary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Selector<PdfViewerProvider, ({String name, int pages})>(
-                  selector: (_, provider) =>
-                      (name: provider.fileName, pages: provider.pageCount),
-                  builder: (context, info, _) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          info.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Container(
+        decoration: ShapeDecoration(
+          shape: shape,
+          // Tonal wash rather than a flat fill: it gives the floating bar a
+          // sense of material without a border-only look.
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              colorScheme.surfaceContainerLow,
+              Color.lerp(
+                colorScheme.surfaceContainerLow,
+                colorScheme.surfaceContainerHigh,
+                0.55,
+              )!,
+            ],
+          ),
+          shadows: Expressive.floatingShadow(
+            palette.navy,
+            alpha: isDark ? 0.55 : 0.16,
+            blur: 28,
+            y: 12,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 10, 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    _CircleIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      onPressed: onBack,
+                      tooltip: 'Back',
+                      background: colorScheme.surfaceContainerHighest,
+                      foreground: colorScheme.onSurface,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child:
+                          Selector<
+                            PdfViewerProvider,
+                            ({String name, int pages})
+                          >(
+                            selector: (_, provider) => (
+                              name: provider.fileName,
+                              pages: provider.pageCount,
+                            ),
+                            builder: (context, info, _) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    info.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                    ),
+                                  ),
+                                  if (info.pages > 0)
+                                    Text(
+                                      '${info.pages} pages',
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
                           ),
-                        ),
-                        if (info.pages > 0)
-                          Text(
-                            '${info.pages} pages',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Selector<PdfViewerProvider, bool>(
+                      selector: (_, provider) =>
+                          provider.hasDocument && !provider.isLoading,
+                      builder: (context, canSearch, _) {
+                        return _CircleIconButton(
+                          icon: Icons.search_rounded,
+                          onPressed: canSearch ? onSearch : null,
+                          tooltip: 'Search in PDF',
+                          background: colorScheme.primary,
+                          foreground: colorScheme.onPrimary,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ValueListenableBuilder<double>(
+                  valueListenable: progress,
+                  builder: (context, value, _) {
+                    final clamped = value.clamp(0.0, 1.0);
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: Container(
+                        height: 5,
+                        alignment: Alignment.centerLeft,
+                        color: colorScheme.primary.withValues(alpha: 0.12),
+                        child: FractionallySizedBox(
+                          widthFactor: clamped,
+                          heightFactor: 1,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colorScheme.primary,
+                              borderRadius: BorderRadius.circular(99),
                             ),
                           ),
-                      ],
+                        ),
+                      ),
                     );
                   },
                 ),
-              ),
-              Selector<PdfViewerProvider, bool>(
-                selector: (_, provider) =>
-                    provider.hasDocument && !provider.isLoading,
-                builder: (context, canSearch, _) {
-                  return IconButton(
-                    onPressed: canSearch ? onSearch : null,
-                    tooltip: 'Search in PDF',
-                    icon: const Icon(Icons.search_rounded),
-                  );
-                },
-              ),
-            ],
+                const SizedBox(height: 10),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          ValueListenableBuilder<double>(
-            valueListenable: progress,
-            builder: (context, value, _) {
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: value,
-                  minHeight: 2.5,
-                  backgroundColor: colorScheme.primary.withValues(alpha: 0.08),
-                ),
-              );
-            },
-          ),
-        ],
+        ),
       ),
     );
+  }
+}
+
+/// A flat circular action used in the reader chrome.
+class _CircleIconButton extends StatelessWidget {
+  const _CircleIconButton({
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.background,
+    this.foreground,
+    this.size = 44,
+  });
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final Color? background;
+  final Color? foreground;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
+    final fill = enabled
+        ? (background ?? colorScheme.surfaceContainerHighest)
+        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
+    final tint = enabled
+        ? (foreground ?? colorScheme.onSurface)
+        : colorScheme.onSurfaceVariant.withValues(alpha: 0.5);
+    final button = Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Material(
+          color: fill,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: Icon(icon, size: size * 0.5, color: tint),
+          ),
+        ),
+      ),
+    );
+    if (tooltip == null || !enabled) return button;
+    return Tooltip(message: tooltip!, child: button);
   }
 }
 
@@ -1059,6 +1198,15 @@ class _BottomControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final shape = Expressive.shape(Expressive.radiusXLarge);
+    // A navy panel warmed slightly toward the paper color at the far corner:
+    // just enough gradient to feel lit, never a glossy effect.
+    final panelGradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [palette.navy, Color.lerp(palette.navy, palette.tan, 0.10)!],
+    );
 
     return Consumer<PdfViewerProvider>(
       builder: (context, provider, _) {
@@ -1071,121 +1219,148 @@ class _BottomControls extends StatelessWidget {
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Material(
-            color: palette.navy,
-            borderRadius: BorderRadius.circular(30),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      _PlayButton(
-                        running: provider.isRunning,
-                        enabled: enabled,
-                        onTap: provider.toggle,
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              state,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleMedium?.copyWith(
-                                color: palette.tan,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              provider.paceLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelLarge?.copyWith(
-                                color: palette.tanMuted,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ValueListenableBuilder<int>(
-                        valueListenable: currentPage,
-                        builder: (context, page, _) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            decoration: BoxDecoration(
-                              color: palette.tan,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              enabled ? '$page/${provider.pageCount}' : '–/–',
-                              style: textTheme.titleSmall?.copyWith(
-                                color: palette.navy,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 2),
-                      IconButton(
-                        onPressed: enabled ? onRestart : null,
-                        tooltip: 'Back to first page',
-                        icon: const Icon(Icons.vertical_align_top_rounded),
-                        color: palette.tan,
-                        disabledColor: palette.tanMuted,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Slider(
-                    value: provider.speed,
-                    min: PdfViewerProvider.minSpeed,
-                    max: PdfViewerProvider.maxSpeed,
-                    divisions: 75,
-                    label: provider.speedLabel,
-                    onChanged: enabled ? provider.setSpeed : null,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Container(
+            decoration: ShapeDecoration(
+              shape: shape,
+              gradient: panelGradient,
+              shadows: Expressive.floatingShadow(
+                palette.navy,
+                alpha: isDark ? 0.6 : 0.28,
+                blur: 40,
+                y: 18,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              shape: shape,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 14, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          'Slower',
-                          style: textTheme.labelLarge?.copyWith(
-                            color: palette.tanMuted,
-                            fontWeight: FontWeight.w600,
+                        _PlayButton(
+                          running: provider.isRunning,
+                          enabled: enabled,
+                          onTap: provider.toggle,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                state,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleLarge?.copyWith(
+                                  color: palette.tan,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.6,
+                                  fontSize: 22,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                provider.paceLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: palette.tanMuted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          provider.speedLabel,
-                          style: textTheme.labelLarge?.copyWith(
-                            color: palette.amber,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<int>(
+                          valueListenable: currentPage,
+                          builder: (context, page, _) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: ShapeDecoration(
+                                color: palette.tan,
+                                shape: Expressive.shape(14),
+                              ),
+                              child: Text(
+                                enabled ? '$page/${provider.pageCount}' : '–/–',
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: palette.navy,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                        Text(
-                          'Faster',
-                          style: textTheme.labelLarge?.copyWith(
-                            color: palette.tanMuted,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        const SizedBox(width: 4),
+                        _CircleIconButton(
+                          icon: Icons.vertical_align_top_rounded,
+                          onPressed: enabled ? onRestart : null,
+                          tooltip: 'Back to first page',
+                          background: palette.navyHigh,
+                          foreground: palette.tan,
+                          size: 40,
                         ),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        year2023: false,
+                        trackHeight: 12,
+                        activeTrackColor: palette.amber,
+                        inactiveTrackColor: palette.tan.withValues(alpha: 0.16),
+                        thumbColor: palette.amber,
+                        overlayShape: SliderComponentShape.noOverlay,
+                      ),
+                      child: Slider(
+                        value: provider.speed,
+                        min: PdfViewerProvider.minSpeed,
+                        max: PdfViewerProvider.maxSpeed,
+                        divisions: 75,
+                        label: provider.speedLabel,
+                        onChanged: enabled ? provider.setSpeed : null,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Slower',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: palette.tanMuted,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            provider.speedLabel,
+                            style: textTheme.labelLarge?.copyWith(
+                              color: palette.amber,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          Text(
+                            'Faster',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: palette.tanMuted,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1212,19 +1387,49 @@ class _PlayButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.watch<PaletteController>().palette;
 
-    return SizedBox(
-      width: 60,
-      height: 60,
-      child: Material(
-        color: enabled ? palette.amber : palette.navyHigh,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          child: Icon(
-            running ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            size: 28,
-            color: enabled ? palette.navy : palette.tanMuted,
+    return PressableScale(
+      enabled: enabled,
+      onTap: onTap,
+      pressedScale: 0.9,
+      semanticLabel: running ? 'Pause auto-scroll' : 'Start auto-scroll',
+      child: Container(
+        width: 66,
+        height: 66,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.lerp(palette.amber, const Color(0xFFFFFFFF), 0.12)!,
+              Color.lerp(palette.amber, palette.navy, 0.14)!,
+            ],
+          ),
+          boxShadow: enabled
+              ? Expressive.shadow(
+                  palette.amber,
+                  alpha: 0.42,
+                  blur: 22,
+                  y: 8,
+                  spread: -4,
+                )
+              : null,
+        ),
+        child: Center(
+          child: AnimatedSwitcher(
+            duration: Expressive.settleDuration,
+            switchInCurve: Expressive.enter,
+            switchOutCurve: Expressive.exit,
+            transitionBuilder: (child, animation) => ScaleTransition(
+              scale: animation,
+              child: FadeTransition(opacity: animation, child: child),
+            ),
+            child: Icon(
+              running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              key: ValueKey<bool>(running),
+              size: 34,
+              color: enabled ? palette.navy : palette.tanMuted,
+            ),
           ),
         ),
       ),
@@ -1354,10 +1559,10 @@ class _PageScrubberState extends State<_PageScrubber> {
             children: [
               // Track
               Positioned(
-                right: 8,
+                right: 7,
                 top: 0,
                 bottom: 0,
-                width: 5,
+                width: 6,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: colorScheme.primary.withValues(alpha: 0.12),
@@ -1367,27 +1572,36 @@ class _PageScrubberState extends State<_PageScrubber> {
               ),
               // Filled portion
               Positioned(
-                right: 8,
+                right: 7,
                 top: 0,
-                width: 5,
+                width: 6,
                 height: thumbCenter,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(alpha: 0.32),
+                    color: colorScheme.primary.withValues(alpha: 0.34),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
               ),
               // Thumb
               Positioned(
-                right: 3,
+                right: 2,
                 top: thumbTop,
-                width: 15,
+                width: 16,
                 height: thumbHeight,
                 child: Container(
                   decoration: BoxDecoration(
                     color: colorScheme.primary,
                     borderRadius: BorderRadius.circular(8),
+                    boxShadow: _dragging
+                        ? Expressive.shadow(
+                            colorScheme.primary,
+                            alpha: 0.45,
+                            blur: 16,
+                            y: 4,
+                            spread: -2,
+                          )
+                        : null,
                   ),
                   child: Center(
                     child: Container(
@@ -1405,21 +1619,28 @@ class _PageScrubberState extends State<_PageScrubber> {
               if (_dragging)
                 Positioned(
                   top: badgeTop,
-                  right: 24,
+                  right: 26,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                      horizontal: 12,
+                      vertical: 7,
                     ),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
+                      shape: Expressive.shape(12),
                       color: colorScheme.inverseSurface,
-                      borderRadius: BorderRadius.circular(10),
+                      shadows: Expressive.shadow(
+                        colorScheme.inverseSurface,
+                        alpha: 0.3,
+                        blur: 16,
+                        y: 6,
+                        spread: -4,
+                      ),
                     ),
                     child: Text(
                       '${widget.currentPage.value} / ${widget.pageCount}',
-                      style: textTheme.labelMedium?.copyWith(
+                      style: textTheme.labelLarge?.copyWith(
                         color: colorScheme.onInverseSurface,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -1453,6 +1674,7 @@ class _PdfPageView extends StatelessWidget {
   Widget build(BuildContext context) {
     final document = provider.document;
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       width: width,
@@ -1460,9 +1682,16 @@ class _PdfPageView extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(3),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: const Color(0xFF14102E).withValues(alpha: 0.08),
+          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+        boxShadow: Expressive.shadow(
+          colorScheme.onSurface,
+          alpha: isDark ? 0.55 : 0.16,
+          blur: 26,
+          y: 12,
+          spread: -8,
         ),
       ),
       child: Stack(
@@ -1551,6 +1780,7 @@ class _LoadingView extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
+    final palette = context.watch<PaletteController>().palette;
 
     return Center(
       child: Padding(
@@ -1558,30 +1788,66 @@ class _LoadingView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: CircularProgressIndicator(
-                strokeWidth: 3,
-                value: progress > 0 ? progress : null,
+            Container(
+              width: 104,
+              height: 104,
+              decoration: ShapeDecoration(
+                shape: Expressive.shape(Expressive.radiusLarge),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(palette.amber, const Color(0xFFFFFFFF), 0.16)!,
+                    Color.lerp(palette.amber, palette.navy, 0.12)!,
+                  ],
+                ),
+                shadows: Expressive.shadow(
+                  palette.amber,
+                  alpha: 0.4,
+                  blur: 28,
+                  y: 12,
+                  spread: -6,
+                ),
+              ),
+              child: Center(
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3.5,
+                    value: progress > 0 ? progress : null,
+                    color: palette.navy,
+                    backgroundColor: palette.navy.withValues(alpha: 0.15),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 26),
             Text(
               'Preparing your PDF…',
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+              textAlign: TextAlign.center,
+              style: textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.6,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              preparedPages > 0 && totalPages > 0
-                  ? 'Page $preparedPages of $totalPages'
-                  : fileName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: ShapeDecoration(
+                color: colorScheme.surfaceContainerHigh,
+                shape: Expressive.shape(12),
+              ),
+              child: Text(
+                preparedPages > 0 && totalPages > 0
+                    ? 'Page $preparedPages of $totalPages'
+                    : fileName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -1610,49 +1876,63 @@ class _MessageView extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
+    final palette = context.watch<PaletteController>().palette;
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 36),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colorScheme.primary.withValues(alpha: 0.10),
+              width: 108,
+              height: 108,
+              decoration: ShapeDecoration(
+                shape: Expressive.shape(Expressive.radiusLarge),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(palette.amber, const Color(0xFFFFFFFF), 0.16)!,
+                    Color.lerp(palette.amber, palette.navy, 0.12)!,
+                  ],
+                ),
+                shadows: Expressive.shadow(
+                  palette.amber,
+                  alpha: 0.36,
+                  blur: 28,
+                  y: 12,
+                  spread: -6,
+                ),
               ),
-              child: Icon(icon, size: 40, color: colorScheme.primary),
+              child: Icon(icon, size: 46, color: palette.navy),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w600,
+              style: textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.7,
+                height: 1.15,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Text(
               message,
               textAlign: TextAlign.center,
               style: textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
-                height: 1.4,
+                height: 1.45,
               ),
             ),
             const SizedBox(height: 28),
-            FilledButton.icon(
-              onPressed: onAction,
-              icon: const Icon(Icons.folder_open_rounded),
-              label: Text(actionLabel),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 16,
-                ),
+            SizedBox(
+              height: 60,
+              child: FilledButton.icon(
+                onPressed: onAction,
+                icon: const Icon(Icons.folder_open_rounded),
+                label: Text(actionLabel),
               ),
             ),
           ],
@@ -1693,83 +1973,194 @@ class _FindBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.watch<PaletteController>().palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final hasQuery = query.isNotEmpty;
     final hasMatches = total > 0;
     final position = hasMatches ? index + 1 : 0;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
+    final shape = Expressive.shape(
+      Expressive.radiusLarge,
+      side: BorderSide(
+        color: colorScheme.outlineVariant.withValues(alpha: 0.7),
       ),
-      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
-      child: SafeArea(
-        bottom: false,
-        child: Row(
-          children: [
-            Icon(
-              Icons.search_rounded,
-              size: 20,
-              color: colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                textInputAction: TextInputAction.search,
-                style: textTheme.bodyLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Container(
+        decoration: ShapeDecoration(
+          shape: shape,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              colorScheme.surfaceContainerLow,
+              Color.lerp(
+                colorScheme.surfaceContainerLow,
+                colorScheme.surfaceContainerHigh,
+                0.55,
+              )!,
+            ],
+          ),
+          shadows: Expressive.floatingShadow(
+            palette.navy,
+            alpha: isDark ? 0.55 : 0.16,
+            blur: 28,
+            y: 12,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: colorScheme.onSurfaceVariant,
                 ),
-                onChanged: onChanged,
-                onSubmitted: (value) {
-                  onSubmitted(value);
-                },
-                decoration: InputDecoration(
-                  hintText: 'Find in document',
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    textInputAction: TextInputAction.search,
+                    style: textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    onChanged: onChanged,
+                    onSubmitted: (value) {
+                      onSubmitted(value);
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Find in document',
+                      hintStyle: textTheme.bodyLarge?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (searching)
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else if (hasQuery)
-              Text(
-                hasMatches ? '$position/$total' : 'No matches',
-                style: textTheme.labelLarge?.copyWith(
-                  color: hasMatches
-                      ? colorScheme.onSurfaceVariant
-                      : colorScheme.error,
-                  fontWeight: FontWeight.w700,
+                const SizedBox(width: 8),
+                if (searching)
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: colorScheme.primary,
+                    ),
+                  )
+                else if (hasQuery)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      hasMatches ? '$position/$total' : 'No matches',
+                      style: textTheme.labelLarge?.copyWith(
+                        color: hasMatches
+                            ? colorScheme.onSurface
+                            : colorScheme.error,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _MiniIconButton(
+                        icon: Icons.keyboard_arrow_up_rounded,
+                        tooltip: 'Previous match',
+                        onPressed: hasMatches ? onPrevious : null,
+                      ),
+                      _MiniIconButton(
+                        icon: Icons.keyboard_arrow_down_rounded,
+                        tooltip: 'Next match',
+                        onPressed: hasMatches ? onNext : null,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            const SizedBox(width: 4),
-            IconButton(
-              onPressed: hasMatches ? onPrevious : null,
-              tooltip: 'Previous match',
-              icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                const SizedBox(width: 4),
+                _CircleIconButton(
+                  icon: Icons.close_rounded,
+                  onPressed: onClose,
+                  tooltip: 'Close find bar',
+                  background: colorScheme.surfaceContainerHighest,
+                  foreground: colorScheme.onSurface,
+                  size: 40,
+                ),
+              ],
             ),
-            IconButton(
-              onPressed: hasMatches ? onNext : null,
-              tooltip: 'Next match',
-              icon: const Icon(Icons.keyboard_arrow_down_rounded),
-            ),
-            IconButton(
-              onPressed: onClose,
-              tooltip: 'Close',
-              icon: const Icon(Icons.close_rounded),
-            ),
-          ],
+          ),
         ),
       ),
     );
+  }
+}
+
+/// A 34dp icon button used inside compact grouped controls.
+class _MiniIconButton extends StatelessWidget {
+  const _MiniIconButton({
+    required this.icon,
+    required this.onPressed,
+    required this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
+    final color = enabled
+        ? colorScheme.onSurface
+        : colorScheme.onSurfaceVariant.withValues(alpha: 0.4);
+
+    final button = Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: Icon(icon, size: 20, color: color),
+          ),
+        ),
+      ),
+    );
+    if (!enabled) return button;
+    return Tooltip(message: tooltip, child: button);
   }
 }
