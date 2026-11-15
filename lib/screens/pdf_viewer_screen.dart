@@ -35,7 +35,9 @@ class PdfViewerScreen extends StatefulWidget {
 class _PdfViewerScreenState extends State<PdfViewerScreen>
     with SingleTickerProviderStateMixin {
   static const double _horizontalPadding = 16;
-  static const double _topPadding = 92;
+  // A hair of breathing room only: the document is full-bleed and the floating
+  // chrome overlays it, so no vertical band of background is reserved.
+  static const double _topPadding = 10;
   static const double _pageGap = 16;
 
   late final PdfViewerProvider _provider;
@@ -692,9 +694,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    // The raw system inset, which survives the status bar being hidden: chrome
-    // keeps its position instead of jumping when immersive mode kicks in.
-    final topInset = MediaQuery.viewPaddingOf(context).top;
+    // The live inset, so the floating chrome rises into the space the status
+    // bar frees up and drops back when it returns.
+    final topInset = MediaQuery.paddingOf(context).top;
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -754,7 +756,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
           // Top bar / find bar (find replaces the top bar when open)
           Align(
             alignment: Alignment.topCenter,
-            child: Padding(
+            child: AnimatedPadding(
+              duration: Expressive.settleDuration,
+              curve: Expressive.settle,
               padding: EdgeInsets.only(top: topInset),
               child: _Chrome(
                 visible: _controlsVisible && !_findOpen,
@@ -773,7 +777,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
           if (_findOpen)
             Align(
               alignment: Alignment.topCenter,
-              child: Padding(
+              child: AnimatedPadding(
+                duration: Expressive.settleDuration,
+                curve: Expressive.settle,
                 padding: EdgeInsets.only(top: topInset),
                 child: _Chrome(
                   visible: true,
