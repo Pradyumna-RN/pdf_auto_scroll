@@ -8,6 +8,8 @@ import java.io.File
 
 import android.util.Log
 import java.util.ArrayList
+import java.util.TreeMap
+import java.util.TreeSet
 
 /**
  * Walks a PDF's text glyphs once and produces page-local match rectangles
@@ -57,7 +59,13 @@ class PdfFindSession(path: String) {
                 stripper.getText(document)
 
                 val cropBox = page.cropBox
-                result.add(buildPageData(pageIndex, cropBox.width, cropBox.height, page.rotation, stripper.positions))
+                val rotation = page.rotation
+                // PdfRenderer (pdfx) rotates the page when rendering, so the
+                // coordinate space we normalize against must be the displayed
+                // one (width/height swap for 90/270).
+                val displayWidth = if (rotation == 90 || rotation == 270) cropBox.height else cropBox.width
+                val displayHeight = if (rotation == 90 || rotation == 270) cropBox.width else cropBox.height
+                result.add(buildPageData(pageIndex, displayWidth, displayHeight, rotation, stripper.positions))
             }
         } finally {
             try {
@@ -76,15 +84,32 @@ class PdfFindSession(path: String) {
     private class PositionCollector : PDFTextStripper() {
         val positions = ArrayList<TextPosition>()
 
+        // Same idea as PDFTextStripper's duplicate suppression: PDFs often draw
+        // the same glyph several times (fake bold, drop shadows, an invisible
+        // OCR layer). Overriding processTextPosition() skips the base class's
+        // filter, which produced doubled letters and garbage matches.
+        private val seen = HashMap<String, TreeMap<Float, TreeSet<Float>>>()
+
         init {
             sortByPosition = true
         }
 
         fun reset() {
             positions.clear()
+            seen.clear()
         }
 
         override fun processTextPosition(tp: TextPosition) {
+            val unicode = tp.unicode
+            if (unicode.isNullOrEmpty()) return
+            val x = tp.x
+            val y = tp.y
+            val tolerance = (tp.width / unicode.length / 3.0f).coerceAtLeast(0.5f)
+            val byX = seen.getOrPut(unicode) { TreeMap() }
+            for (ys in byX.subMap(x - tolerance, true, x + tolerance, true).values) {
+                if (ys.subSet(y - tolerance, true, y + tolerance, true).isNotEmpty()) return
+            }
+            byX.getOrPut(x) { TreeSet() }.add(y)
             positions.add(tp)
         }
     }
@@ -114,13 +139,18 @@ class PdfFindSession(path: String) {
             )
         }
 
-        // Group into lines by Y proximity (sorted by Y descending = reading order top→bottom).
-        val byY = rawGlyphs.sortedByDescending { it.yDirAdj }
+        // x/y are already page-rotation adjusted with 0,0 at the displayed
+        // page's upper left, and y grows downward, so grouping by ascending y
+        // is top→bottom reading order. The older code sorted by yDirAdj
+        // descending, which is bottom→top and fused the end of one line with
+        // the start of the one above it — the source of "words" that are not
+        // actually in the PDF.
+        val byY = rawGlyphs.sortedBy { it.y }
         val lines = mutableListOf<MutableList<TextPosition>>()
         var current: MutableList<TextPosition>? = null
         var currentY = 0f
         for (glyph in byY) {
-            val y = glyph.yDirAdj
+            val y = glyph.y
             val tolerance = (glyph.height * 0.6f).coerceAtLeast(2f)
             if (current == null || kotlin.math.abs(y - currentY) > tolerance) {
                 current = mutableListOf()
@@ -131,7 +161,7 @@ class PdfFindSession(path: String) {
         }
         // Sort each line left-to-right.
         for (line in lines) {
-            line.sortBy { it.xDirAdj }
+            line.sortBy { it.x }
         }
 
         val text = StringBuilder()
@@ -142,15 +172,43 @@ class PdfFindSession(path: String) {
             // Lines are already sorted top→bottom; emit them in that order.
             var previousEnd = Float.NEGATIVE_INFINITY
             for (glyph in line) {
-                // Insert a synthetic space when there's a horizontal gap between glyphs.
-                val gap = glyph.xDirAdj - previousEnd
-                if (previousEnd != Float.NEGATIVE_INFINITY && gap > glyph.height * 0.5f) {
-                    text.append(' ')
-                    charPositions.add(null)
+                val x0 = glyph.x
+                val x1 = x0 + glyph.width
+                val gap = x0 - previousEnd
+                val spaceWidth = glyph.widthOfSpace
+                val space = if (spaceWidth.isFinite() && spaceWidth > 0f) {
+                    spaceWidth
+                } else {
+                    glyph.height * 0.3f
                 }
-                text.append(glyph.unicode ?: " ")
-                charPositions.add(glyph)
-                previousEnd = glyph.xDirAdj + glyph.widthDirAdj
+                when {
+                    previousEnd == Float.NEGATIVE_INFINITY -> Unit
+                    // A y-chunk can span several columns or a header and body;
+                    // a gap far wider than a word space is a real break, not a
+                    // space, otherwise phrases match across unrelated text.
+                    gap > (space * 8f).coerceAtLeast(glyph.height * 1.5f) -> {
+                        text.append('\n')
+                        lineBreaks.add(text.length - 1)
+                        charPositions.add(null)
+                    }
+                    // Justified text has gaps narrower than one font size, so
+                    // compare against the font's own space width.
+                    gap > space * 0.6f -> {
+                        text.append(' ')
+                        charPositions.add(null)
+                    }
+                }
+                // A single glyph can be several characters (ligatures such as
+                // "fi"). Every character needs its own entry or all following
+                // indices shift and highlights land on the wrong words.
+                val unicode = glyph.unicode
+                if (!unicode.isNullOrEmpty()) {
+                    for (ch in unicode) {
+                        text.append(ch)
+                        charPositions.add(glyph)
+                    }
+                }
+                if (x1 > previousEnd) previousEnd = x1
             }
             if (lineIdx != lines.size - 1) {
                 text.append('\n')
@@ -300,8 +358,14 @@ class PdfFindSession(path: String) {
 
     /**
      * Turns a char range in the extracted text into one rect per visual line
-     * touched. Coordinates are normalized 0..1 (y from the crop box's top,
-     * matching Flutter's coordinate space).
+     * touched. Coordinates are normalized 0..1 with y measured down from the
+     * top of the page, matching Flutter's coordinate space.
+     *
+     * TextPosition.x/y are page-rotation adjusted with 0,0 at the upper left;
+     * y is the baseline of the glyph and heightDir is the font's bounding-box
+     * height. Treating y as a bottom edge flipped every highlight to the wrong
+     * part of the page. The box is split around the baseline (ascender above,
+     * descender below) so it hugs the text instead of sitting high.
      */
     private fun rectForRange(page: PageData, range: IntRange): List<FloatArray> {
         val w = page.width
@@ -311,8 +375,8 @@ class PdfFindSession(path: String) {
         data class Accumulator(
             var minX: Float,
             var maxX: Float,
-            var minYBottom: Float,
-            var maxTopFromBottom: Float,
+            var minYTop: Float,
+            var maxYBottom: Float,
         )
 
         var currentLineY: Float? = null
@@ -323,9 +387,9 @@ class PdfFindSession(path: String) {
         fun flush() {
             if (touched) {
                 val left = (current.minX / w).coerceIn(0f, 1f)
-                val top = ((h - current.maxTopFromBottom) / h).coerceIn(0f, 1f)
+                val top = (current.minYTop / h).coerceIn(0f, 1f)
                 val right = (current.maxX / w).coerceIn(0f, 1f)
-                val bottom = ((h - current.minYBottom) / h).coerceIn(0f, 1f)
+                val bottom = (current.maxYBottom / h).coerceIn(0f, 1f)
                 out.add(
                     floatArrayOf(
                         left,
@@ -348,19 +412,20 @@ class PdfFindSession(path: String) {
                 if (index in page.lineBreaks) flush()
                 continue
             }
-            val lineY = glyph.yDirAdj
-            if (currentLineY == null || kotlin.math.abs(lineY - currentLineY!!) > (glyph.height * 0.6f).coerceAtLeast(2f)) {
+            val baseline = glyph.y
+            if (currentLineY == null || kotlin.math.abs(baseline - currentLineY!!) > (glyph.height * 0.6f).coerceAtLeast(2f)) {
                 flush()
-                currentLineY = lineY
+                currentLineY = baseline
             }
-            val x0 = glyph.xDirAdj
-            val x1 = x0 + glyph.widthDirAdj
-            val yBottom = glyph.yDirAdj
-            val yTop = glyph.yDirAdj + glyph.height
+            val x0 = glyph.x
+            val x1 = x0 + glyph.width
+            val box = glyph.heightDir.takeIf { it.isFinite() && it > 0f } ?: glyph.height
+            val yTop = baseline - box * 0.8f
+            val yBottom = baseline + box * 0.2f
             if (x0 < current.minX) current.minX = x0
             if (x1 > current.maxX) current.maxX = x1
-            if (yBottom < current.minYBottom) current.minYBottom = yBottom
-            if (yTop > current.maxTopFromBottom) current.maxTopFromBottom = yTop
+            if (yTop < current.minYTop) current.minYTop = yTop
+            if (yBottom > current.maxYBottom) current.maxYBottom = yBottom
             touched = true
         }
         flush()

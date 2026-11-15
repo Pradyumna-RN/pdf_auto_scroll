@@ -413,7 +413,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
     final pageTop = _pageTops[pageIndex];
     final pageHeight = _pageHeights[pageIndex];
-    final center = pageTop + match.y * pageHeight;
+    final center = pageTop + (match.y + match.h / 2) * pageHeight;
     final position = _scrollController.position;
     final viewport = position.viewportDimension;
     final target = (center - viewport / 2).clamp(0.0, position.maxScrollExtent);
