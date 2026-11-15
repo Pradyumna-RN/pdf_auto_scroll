@@ -283,9 +283,12 @@ class _RecentCard extends StatelessWidget {
       // keeps the silhouette crisp against the matching shadow.
       side: BorderSide(
         color: Color.lerp(palette.navy, palette.tan, isDark ? 0.22 : 0.34)!,
-        width: 1.5,
+        width: 2,
       ),
     );
+    // Material paints a shape's side as well, so it gets the rim-less version:
+    // the border is drawn once, by the outer decoration.
+    final clipShape = Expressive.shape(Expressive.radiusLarge);
 
     return Container(
       decoration: ShapeDecoration(
@@ -302,7 +305,7 @@ class _RecentCard extends StatelessWidget {
       ),
       child: Material(
         color: Colors.transparent,
-        shape: shape,
+        shape: clipShape,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onOpen,
