@@ -277,7 +277,15 @@ class _RecentCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shape = Expressive.shape(Expressive.radiusLarge);
+    final shape = Expressive.shape(
+      Expressive.radiusLarge,
+      // A faint paper-toned rim separates the navy card from the surface and
+      // keeps the silhouette crisp against the matching shadow.
+      side: BorderSide(
+        color: Color.lerp(palette.navy, palette.tan, isDark ? 0.22 : 0.34)!,
+        width: 1.5,
+      ),
+    );
 
     return Container(
       decoration: ShapeDecoration(
