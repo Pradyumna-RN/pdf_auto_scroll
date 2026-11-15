@@ -367,7 +367,9 @@ class AutoScrollApp extends StatelessWidget {
                 ? Brightness.dark
                 : Brightness.light;
             final overlay = SystemUiOverlayStyle(
-              statusBarColor: bar,
+              // The reader paints under the status bar; each screen supplies
+              // its own backing color instead of the app painting a band.
+              statusBarColor: Colors.transparent,
               systemNavigationBarColor: bar,
               statusBarIconBrightness: bright,
               systemNavigationBarIconBrightness: bright,
@@ -380,14 +382,6 @@ class AutoScrollApp extends StatelessWidget {
               child: Stack(
                 children: [
                   Positioned.fill(child: child!),
-                  if (padding.top > 0)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: padding.top,
-                      child: ColoredBox(color: bar),
-                    ),
                   if (padding.bottom > 0)
                     Positioned(
                       bottom: 0,

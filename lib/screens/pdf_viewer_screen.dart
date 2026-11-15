@@ -35,9 +35,9 @@ class PdfViewerScreen extends StatefulWidget {
 class _PdfViewerScreenState extends State<PdfViewerScreen>
     with SingleTickerProviderStateMixin {
   static const double _horizontalPadding = 16;
-  // A hair of breathing room only: the document is full-bleed and the floating
-  // chrome overlays it, so no vertical band of background is reserved.
-  static const double _topPadding = 10;
+  // The page column starts below the floating header: a 92dp band of breathing
+  // room above page one.
+  static const double _topPadding = 92;
   static const double _pageGap = 16;
 
   late final PdfViewerProvider _provider;
@@ -697,84 +697,74 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     // The live inset, so the floating chrome rises into the space the status
     // bar frees up and drops back when it returns.
     final topInset = MediaQuery.paddingOf(context).top;
+    final isLight = Theme.of(context).brightness == Brightness.light;
 
-    return Scaffold(
-      backgroundColor: colorScheme.surface,
-      // Full-bleed reader: the document runs all the way under the status bar.
-      // The floating chrome insets itself instead of the whole screen.
-      body: Stack(
-        children: [
-          // Soft vertical wash behind the document; keeps the paper feeling
-          // lit instead of pasted on a flat fill.
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    colorScheme.surface,
-                    Color.lerp(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Transparent status bar: the document shows through the strip instead
+      // of the app painting a bar color over it.
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+        statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: Scaffold(
+        backgroundColor: colorScheme.surface,
+        // Full-bleed reader: the document runs all the way under the status bar.
+        // The floating chrome insets itself instead of the whole screen.
+        body: Stack(
+          children: [
+            // Soft vertical wash behind the document; keeps the paper feeling
+            // lit instead of pasted on a flat fill.
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
                       colorScheme.surface,
-                      colorScheme.surfaceDim,
-                      0.6,
-                    )!,
-                  ],
+                      Color.lerp(
+                        colorScheme.surface,
+                        colorScheme.surfaceDim,
+                        0.6,
+                      )!,
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          Positioned.fill(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _handlePointerDown,
-              onPointerMove: _handlePointerMove,
-              onPointerUp: _handlePointerEnd,
-              onPointerCancel: _handlePointerEnd,
-              child: GestureDetector(
+            Positioned.fill(
+              child: Listener(
                 behavior: HitTestBehavior.translucent,
-                onTap: _toggleControls,
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _zoomNotifier,
-                  builder: (context, zoom, _) {
-                    return Selector<PdfViewerProvider, _DocumentState>(
-                      selector: (_, provider) => _DocumentState(
-                        isLoading: provider.isLoading,
-                        hasDocument: provider.hasDocument,
-                        errorMessage: provider.errorMessage,
-                        revision: provider.documentRevision,
-                      ),
-                      builder: (context, state, _) =>
-                          _buildBody(context, state),
-                    );
-                  },
+                onPointerDown: _handlePointerDown,
+                onPointerMove: _handlePointerMove,
+                onPointerUp: _handlePointerEnd,
+                onPointerCancel: _handlePointerEnd,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _toggleControls,
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _zoomNotifier,
+                    builder: (context, zoom, _) {
+                      return Selector<PdfViewerProvider, _DocumentState>(
+                        selector: (_, provider) => _DocumentState(
+                          isLoading: provider.isLoading,
+                          hasDocument: provider.hasDocument,
+                          errorMessage: provider.errorMessage,
+                          revision: provider.documentRevision,
+                        ),
+                        builder: (context, state, _) =>
+                            _buildBody(context, state),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
-          ),
 
-          // Top bar / find bar (find replaces the top bar when open)
-          Align(
-            alignment: Alignment.topCenter,
-            child: AnimatedPadding(
-              duration: Expressive.settleDuration,
-              curve: Expressive.settle,
-              padding: EdgeInsets.only(top: topInset),
-              child: _Chrome(
-                visible: _controlsVisible && !_findOpen,
-                fromTop: true,
-                child: _TopBar(
-                  onBack: () => Navigator.of(context).maybePop(),
-                  onSearch: _openFind,
-                  progress: _progress,
-                ),
-              ),
-            ),
-          ),
-          // The find bar is only mounted while open: keeping a TextField in
-          // the tree (even faded out) let autofocus pop the keyboard the
-          // moment the reader opened.
-          if (_findOpen)
+            // Top bar / find bar (find replaces the top bar when open)
             Align(
               alignment: Alignment.topCenter,
               child: AnimatedPadding(
@@ -782,79 +772,101 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 curve: Expressive.settle,
                 padding: EdgeInsets.only(top: topInset),
                 child: _Chrome(
-                  visible: true,
+                  visible: _controlsVisible && !_findOpen,
                   fromTop: true,
-                  child: _FindBar(
-                    controller: _findController,
-                    focusNode: _findFocus,
-                    query: _findQuery,
-                    searching: _findSearching,
-                    total: _findTotal,
-                    index: _findIndex,
-                    onChanged: _updateFindQuery,
-                    onSubmitted: _submitFind,
-                    onPrevious: () => _stepFindMatch(-1),
-                    onNext: () => _stepFindMatch(1),
-                    onClose: _closeFind,
+                  child: _TopBar(
+                    onBack: () => Navigator.of(context).maybePop(),
+                    onSearch: _openFind,
+                    progress: _progress,
                   ),
                 ),
               ),
             ),
-
-          // Bottom controls
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Selector<PdfViewerProvider, bool>(
-              selector: (_, provider) =>
-                  provider.hasDocument && !provider.isLoading,
-              builder: (context, showControls, _) {
-                return _Chrome(
-                  visible: _controlsVisible && showControls,
-                  fromTop: false,
-                  child: SafeArea(
-                    top: false,
-                    minimum: const EdgeInsets.only(bottom: 8),
-                    child: _BottomControls(
-                      currentPage: _currentPage,
-                      onRestart: _restart,
+            // The find bar is only mounted while open: keeping a TextField in
+            // the tree (even faded out) let autofocus pop the keyboard the
+            // moment the reader opened.
+            if (_findOpen)
+              Align(
+                alignment: Alignment.topCenter,
+                child: AnimatedPadding(
+                  duration: Expressive.settleDuration,
+                  curve: Expressive.settle,
+                  padding: EdgeInsets.only(top: topInset),
+                  child: _Chrome(
+                    visible: true,
+                    fromTop: true,
+                    child: _FindBar(
+                      controller: _findController,
+                      focusNode: _findFocus,
+                      query: _findQuery,
+                      searching: _findSearching,
+                      total: _findTotal,
+                      index: _findIndex,
+                      onChanged: _updateFindQuery,
+                      onSubmitted: _submitFind,
+                      onPrevious: () => _stepFindMatch(-1),
+                      onNext: () => _stepFindMatch(1),
+                      onClose: _closeFind,
                     ),
                   ),
-                );
-              },
-            ),
-          ),
+                ),
+              ),
 
-          // Side scrollbar: grab the thumb to scrub through the document.
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            top: (_controlsVisible ? 92 : 16) + topInset,
-            bottom: _controlsVisible ? 210 : 24,
-            right: 0,
-            child: Selector<PdfViewerProvider, bool>(
-              selector: (_, provider) =>
-                  provider.hasDocument && !provider.isLoading,
-              builder: (context, show, _) {
-                return IgnorePointer(
-                  ignoring: !show,
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 180),
-                    opacity: show ? 1 : 0,
-                    child: SizedBox(
-                      width: 34,
-                      child: _PageScrubber(
-                        controller: _scrollController,
+            // Bottom controls
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, showControls, _) {
+                  return _Chrome(
+                    visible: _controlsVisible && showControls,
+                    fromTop: false,
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.only(bottom: 8),
+                      child: _BottomControls(
                         currentPage: _currentPage,
-                        pageCount: _provider.pageCount,
-                        onScrubbingChanged: _setScrubbing,
+                        onRestart: _restart,
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+
+            // Side scrollbar: grab the thumb to scrub through the document.
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              top: (_controlsVisible ? 92 : 16) + topInset,
+              bottom: _controlsVisible ? 210 : 24,
+              right: 0,
+              child: Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, show, _) {
+                  return IgnorePointer(
+                    ignoring: !show,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: show ? 1 : 0,
+                      child: SizedBox(
+                        width: 34,
+                        child: _PageScrubber(
+                          controller: _scrollController,
+                          currentPage: _currentPage,
+                          pageCount: _provider.pageCount,
+                          onScrubbingChanged: _setScrubbing,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

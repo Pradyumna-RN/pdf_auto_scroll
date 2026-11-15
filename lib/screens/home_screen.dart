@@ -109,6 +109,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          // The home screen backs the status bar with the Panels color. The
+          // reader deliberately does not: there the document runs underneath.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: MediaQuery.paddingOf(context).top,
+            child: IgnorePointer(child: ColoredBox(color: palette.navy)),
+          ),
           SafeArea(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
