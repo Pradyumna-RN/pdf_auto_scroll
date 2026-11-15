@@ -1099,29 +1099,34 @@ class _TopBar extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                ValueListenableBuilder<double>(
-                  valueListenable: progress,
-                  builder: (context, value, _) {
-                    final clamped = value.clamp(0.0, 1.0);
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: Container(
-                        height: 5,
-                        alignment: Alignment.centerLeft,
-                        color: colorScheme.primary.withValues(alpha: 0.12),
-                        child: FractionallySizedBox(
-                          widthFactor: clamped,
-                          heightFactor: 1,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colorScheme.primary,
-                              borderRadius: BorderRadius.circular(99),
+                // Inset from the squircle's curved sides so the track's rounded
+                // ends are never clipped, and slightly narrower than the bar.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: progress,
+                    builder: (context, value, _) {
+                      final clamped = value.clamp(0.0, 1.0);
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: Container(
+                          height: 5,
+                          alignment: Alignment.centerLeft,
+                          color: colorScheme.primary.withValues(alpha: 0.12),
+                          child: FractionallySizedBox(
+                            widthFactor: clamped,
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
                 const SizedBox(height: 10),
               ],
