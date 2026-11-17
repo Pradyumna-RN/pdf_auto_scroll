@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../services/haptics.dart';
 import '../services/pdf_search_service.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
@@ -475,6 +476,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   void _stepFindMatch(int delta) {
     if (_findTotal == 0) return;
+    Haptics.selection();
     final next = _findIndex < 0
         ? (delta > 0 ? 0 : _findTotal - 1)
         : (_findIndex + delta) % _findTotal;
@@ -1324,7 +1326,10 @@ class _BottomControls extends StatelessWidget {
                         _PlayButton(
                           running: provider.isRunning,
                           enabled: enabled,
-                          onTap: provider.toggle,
+                          onTap: () {
+                            Haptics.toggle();
+                            provider.toggle();
+                          },
                         ),
                         const SizedBox(width: 16),
                         Expanded(
@@ -1545,6 +1550,7 @@ class _PageScrubberState extends State<_PageScrubber> {
   void initState() {
     super.initState();
     widget.controller.addListener(_handleScroll);
+    widget.currentPage.addListener(_handlePage);
   }
 
   @override
@@ -1554,16 +1560,27 @@ class _PageScrubberState extends State<_PageScrubber> {
       oldWidget.controller.removeListener(_handleScroll);
       widget.controller.addListener(_handleScroll);
     }
+    if (oldWidget.currentPage != widget.currentPage) {
+      oldWidget.currentPage.removeListener(_handlePage);
+      widget.currentPage.addListener(_handlePage);
+    }
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_handleScroll);
+    widget.currentPage.removeListener(_handlePage);
     super.dispose();
   }
 
   void _handleScroll() {
     if (mounted) setState(() {});
+  }
+
+  /// One tick per page boundary while scrubbing: you feel where the pages are
+  /// without watching the number.
+  void _handlePage() {
+    if (_dragging) Haptics.selection();
   }
 
   void _seek(double dy, double trackHeight, double thumbHeight) {

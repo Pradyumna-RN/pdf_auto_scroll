@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../services/haptics.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
 import '../widgets/palette_sheet.dart';
@@ -129,7 +130,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     // Double-tap the logo to open the hidden palette menu.
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onDoubleTap: () => showPaletteSheet(context),
+                      onDoubleTap: () {
+                        Haptics.tap();
+                        showPaletteSheet(context);
+                      },
                       child: Container(
                         width: 48,
                         height: 48,
@@ -588,7 +592,10 @@ class _SpeedPreset extends StatelessWidget {
     final palette = context.watch<PaletteController>().palette;
 
     return PressableScale(
-      onTap: onTap,
+      onTap: () {
+        Haptics.selection();
+        onTap();
+      },
       semanticLabel: 'Set speed to $_label',
       pressedScale: 0.94,
       child: AnimatedContainer(

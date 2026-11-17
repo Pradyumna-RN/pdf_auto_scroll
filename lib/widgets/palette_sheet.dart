@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../services/haptics.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
 import 'pressable_scale.dart';
@@ -140,7 +141,10 @@ class _PaletteSheetState extends State<PaletteSheet> {
       child: PressableScale(
         pressedScale: 0.93,
         semanticLabel: 'Apply $name palette',
-        onTap: () => _applyPreset(preset),
+        onTap: () {
+          Haptics.selection();
+          _applyPreset(preset);
+        },
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -229,7 +233,10 @@ class _PaletteSheetState extends State<PaletteSheet> {
         key: ValueKey('swatch-$slot'),
         pressedScale: 0.95,
         semanticLabel: 'Edit $label color',
-        onTap: () => _selectSlot(slot),
+        onTap: () {
+          Haptics.selection();
+          _selectSlot(slot);
+        },
         child: Container(
           height: 80,
           decoration: ShapeDecoration(
