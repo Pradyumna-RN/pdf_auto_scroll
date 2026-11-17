@@ -837,6 +837,40 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               ),
             ),
 
+            // Collapsed: only the reading control survives, floating over the
+            // page. Pausing never means opening the whole sheet again.
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, showControls, _) {
+                  return _Chrome(
+                    visible: !_controlsVisible && showControls && !_findOpen,
+                    fromTop: false,
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.only(bottom: 18),
+                      child: Selector<PdfViewerProvider, bool>(
+                        selector: (_, provider) => provider.isRunning,
+                        builder: (context, running, _) {
+                          return _PlayButton(
+                            running: running,
+                            enabled: true,
+                            size: 54,
+                            onTap: () {
+                              Haptics.toggle();
+                              context.read<PdfViewerProvider>().toggle();
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
             // Side scrollbar: grab the thumb to scrub through the document.
             AnimatedPositioned(
               duration: const Duration(milliseconds: 220),
@@ -1462,11 +1496,13 @@ class _PlayButton extends StatelessWidget {
     required this.running,
     required this.enabled,
     required this.onTap,
+    this.size = 66,
   });
 
   final bool running;
   final bool enabled;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -1478,8 +1514,8 @@ class _PlayButton extends StatelessWidget {
       pressedScale: 0.9,
       semanticLabel: running ? 'Pause auto-scroll' : 'Start auto-scroll',
       child: Container(
-        width: 66,
-        height: 66,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: LinearGradient(
@@ -1512,7 +1548,7 @@ class _PlayButton extends StatelessWidget {
             child: Icon(
               running ? Icons.pause_rounded : Icons.play_arrow_rounded,
               key: ValueKey<bool>(running),
-              size: 34,
+              size: size * 0.52,
               color: enabled ? palette.navy : palette.tanMuted,
             ),
           ),
