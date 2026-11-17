@@ -77,12 +77,13 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   bool _statusBarHidden = false;
   Timer? _statusBarRevealTimer;
 
-  // The island: a pure-black capsule parked on the camera cutout. It stays
-  // collapsed until tapped, then grows into the whole reader control panel.
+  // The island: a pure-black capsule just below the status-bar strip, aligned
+  // with the camera cutout. It stays collapsed until tapped, then grows into
+  // the whole reader control panel.
   static const String _islandOffsetKey = 'reader_island_offset';
   static const double _islandWidth = 188;
   static const double _islandHeight = 46;
-  static const double _islandExpandedHeight = 186;
+  static const double _islandExpandedHeight = 156;
   bool _islandExpanded = false;
   double _islandOffset = 0; // horizontal nudge, as a fraction of screen width
   DisplayCutout? _cutout;
@@ -790,14 +791,13 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     final isLight = Theme.of(context).brightness == Brightness.light;
 
     // Island geometry. The raw (view) inset survives the status bar hiding, so
-    // the island keeps covering the camera instead of jumping up with it.
+    // the island keeps its place instead of jumping when the bar comes and
+    // goes. It sits clear of the status-bar strip: a pill drawn inside that
+    // strip cannot receive taps, because the system bar sits above the app.
     final screenWidth = media.size.width;
     final viewTop = media.viewPadding.top;
     final cutout = _cutout;
-    final islandCenterY = cutout != null
-        ? cutout.centerY
-        : (viewTop > 0 ? viewTop * 0.5 : 22.0);
-    final islandTop = (islandCenterY - _islandHeight / 2).clamp(0.0, 60.0);
+    final islandTop = (viewTop + 6).clamp(6.0, 120.0);
     final islandCenterX = _islandCenterX(cutout, screenWidth);
     // Expanded, the island becomes the whole reader control surface: a wide
     // card that still grows out of the camera, so it stays centred on it.
@@ -808,26 +808,25 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     final currentIslandHeight = _islandExpanded
         ? _islandExpandedHeight * textScale
         : _islandHeight;
+    // The card stays inside the screen even when the user has nudged the pill
+    // off-centre.
+    final maxExpandedLeft = screenWidth - islandExpandedWidth - 12.0;
+    final expandedLeft = (islandCenterX - islandExpandedWidth / 2).clamp(
+      12.0,
+      maxExpandedLeft < 12.0 ? 12.0 : maxExpandedLeft,
+    );
     final currentIslandLeft = _islandExpanded
-        ? (islandCenterX - islandExpandedWidth / 2).clamp(
-            12.0,
-            screenWidth - islandExpandedWidth - 12.0,
-          )
+        ? expandedLeft
         : islandCenterX - _islandWidth / 2;
     final islandBottom = islandTop + currentIslandHeight;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Transparent status bar: the document shows through the strip instead
-      // of the app painting a bar color over it. Once the island expands the
-      // strip is black, so the icons switch to light.
+      // of the app painting a bar color over it.
       value: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
-        statusBarIconBrightness: (_islandExpanded || !isLight)
-            ? Brightness.light
-            : Brightness.dark,
-        statusBarBrightness: (_islandExpanded || !isLight)
-            ? Brightness.dark
-            : Brightness.light,
+        statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+        statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
         systemNavigationBarColor: Colors.transparent,
         systemNavigationBarContrastEnforced: false,
       ),
@@ -886,9 +885,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               ),
             ),
 
-            // The island. Collapsed it is a pill on the camera; tapping it
-            // morphs the same capsule into the full reader control surface,
-            // so the controls live in it rather than in a separate header.
+            // The island. Collapsed it is a pill on the camera axis; tapping it
+            // grows the same capsule into the full reader control surface, so
+            // the controls live in it rather than in a separate header.
             if (!_findOpen)
               AnimatedPositioned(
                 duration: Expressive.settleDuration,
@@ -1179,11 +1178,12 @@ class _Chrome extends StatelessWidget {
 // Island
 // -----------------------------------------------------------------------------
 
-/// The reader control surface. Collapsed it is a pure-black pill on the camera
-/// punch hole: page readout left, the lens untouched in the middle, play/pause
-/// right. Tapping it morphs the same capsule into the full-width panel, so
-/// back, the document title and search live *inside* the island instead of in a
-/// separate header. The camera stays in the empty centre of the top row.
+/// The reader control surface. Collapsed it is a pure-black pill sitting just
+/// under the status bar and horizontally aligned with the camera punch hole:
+/// page readout left, play/pause right. Tapping it morphs the same capsule into
+/// the control card, so the reader chrome lives *inside* the island instead of
+/// in a separate header. It never overlaps the status-bar strip itself: a
+/// control drawn in there cannot receive taps.
 class _ReaderIsland extends StatelessWidget {
   const _ReaderIsland({
     required this.currentPage,
@@ -1239,8 +1239,8 @@ class _ReaderIsland extends StatelessWidget {
             onHorizontalDragEnd: expanded ? null : onDragEnd,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                // Deliberately pure black, unlike the palette: the only way
-                // the camera hole can vanish into the shape.
+                // Deliberately pure black, unlike the palette: the island reads
+                // as hardware, not as app chrome.
                 color: const Color(0xFF000000),
                 borderRadius: shape,
                 boxShadow: <BoxShadow>[
@@ -1282,8 +1282,8 @@ class _ReaderIsland extends StatelessWidget {
   }
 }
 
-/// The resting pill: page and progress on the left, the lens gap in the middle,
-/// play/pause on the right.
+/// The resting pill: page and progress on the left, play/pause on the right.
+/// It sits below the camera, so there is no lens gap to keep clear.
 class _IslandCollapsed extends StatelessWidget {
   const _IslandCollapsed({
     required this.currentPage,
@@ -1303,8 +1303,7 @@ class _IslandCollapsed extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
         children: [
-          // Equal flex on both sides keeps the camera gap exactly in the
-          // middle of the capsule.
+          // Equal flex on both sides keeps the two halves balanced.
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1331,8 +1330,7 @@ class _IslandCollapsed extends StatelessWidget {
               ],
             ),
           ),
-          // Nothing is drawn here: this is where the lens sits.
-          const SizedBox(width: 34),
+          const SizedBox(width: 10),
           Expanded(
             child: Align(
               alignment: Alignment.centerRight,
@@ -1392,106 +1390,10 @@ class _IslandExpanded extends StatelessWidget {
             : 'Paused';
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
           child: Column(
             children: [
-              Row(
-                children: [
-                  _CircleIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    onPressed: onBack,
-                    tooltip: 'Back',
-                    background: Colors.white.withValues(alpha: 0.13),
-                    foreground: foreground,
-                    size: 36,
-                  ),
-                  // The camera sits here, between the two groups.
-                  const Spacer(),
-                  _CircleIconButton(
-                    icon: Icons.search_rounded,
-                    onPressed: enabled ? onSearch : null,
-                    tooltip: 'Search in PDF',
-                    background: palette.amber,
-                    foreground: const Color(0xFF000000),
-                    size: 36,
-                  ),
-                  const SizedBox(width: 8),
-                  _CircleIconButton(
-                    icon: Icons.keyboard_arrow_up_rounded,
-                    onPressed: onCollapse,
-                    tooltip: 'Hide controls',
-                    background: Colors.white.withValues(alpha: 0.13),
-                    foreground: foreground,
-                    size: 36,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          provider.fileName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            color: foreground,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$state · ${provider.paceLabel}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ValueListenableBuilder<int>(
-                    valueListenable: currentPage,
-                    builder: (context, page, _) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: ShapeDecoration(
-                          color: palette.tan,
-                          shape: Expressive.shape(12),
-                        ),
-                        child: Text(
-                          enabled ? '$page/${provider.pageCount}' : '–/–',
-                          style: textTheme.labelMedium?.copyWith(
-                            color: palette.navy,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  _CircleIconButton(
-                    icon: Icons.vertical_align_top_rounded,
-                    onPressed: enabled ? onRestart : null,
-                    tooltip: 'Back to first page',
-                    background: Colors.white.withValues(alpha: 0.13),
-                    foreground: foreground,
-                    size: 34,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
+              // The reading controls.
               Row(
                 children: [
                   _PlayButton(
@@ -1552,9 +1454,90 @@ class _IslandExpanded extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 4),
+                  _CircleIconButton(
+                    icon: Icons.vertical_align_top_rounded,
+                    onPressed: enabled ? onRestart : null,
+                    tooltip: 'Back to first page',
+                    background: Colors.white.withValues(alpha: 0.13),
+                    foreground: foreground,
+                    size: 36,
+                  ),
                 ],
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 6),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: Colors.white.withValues(alpha: 0.1),
+              ),
+              const SizedBox(height: 6),
+              // Everything that is not a reading control lives along the
+              // bottom of the card: back, the document, search and collapse.
+              Row(
+                children: [
+                  _CircleIconButton(
+                    icon: Icons.arrow_back_rounded,
+                    onPressed: onBack,
+                    tooltip: 'Back',
+                    background: Colors.white.withValues(alpha: 0.13),
+                    foreground: foreground,
+                    size: 34,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          provider.fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: foreground,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        ValueListenableBuilder<int>(
+                          valueListenable: currentPage,
+                          builder: (context, page, _) => Text(
+                            enabled
+                                ? 'Page $page of ${provider.pageCount} · $state'
+                                : state,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _CircleIconButton(
+                    icon: Icons.search_rounded,
+                    onPressed: enabled ? onSearch : null,
+                    tooltip: 'Search in PDF',
+                    background: palette.amber,
+                    foreground: const Color(0xFF000000),
+                    size: 34,
+                  ),
+                  const SizedBox(width: 6),
+                  _CircleIconButton(
+                    icon: Icons.keyboard_arrow_up_rounded,
+                    onPressed: onCollapse,
+                    tooltip: 'Hide controls',
+                    background: Colors.white.withValues(alpha: 0.13),
+                    foreground: foreground,
+                    size: 34,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               _IslandProgress(progress: progress),
             ],
           ),
