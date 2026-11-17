@@ -2,11 +2,9 @@ package com.prady.autoscroll
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
-import android.view.DisplayCutout
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import io.flutter.embedding.android.FlutterActivity
@@ -20,7 +18,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val TAG = "MainActivity"
         private const val CHANNEL = "pdf_reader/intents"
-        private const val DISPLAY_CHANNEL = "autoscroll/display"
     }
 
     private var channel: MethodChannel? = null
@@ -70,37 +67,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-
-        // Flutter exposes the status-bar inset but not where the camera hole
-        // actually sits, so the island asks here. The rect is converted to
-        // logical pixels because Flutter lays out in dp.
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            DISPLAY_CHANNEL,
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "getCutout" -> result.success(cutoutRect())
-                else -> result.notImplemented()
-            }
-        }
-    }
-
-    /**
-     * The camera punch-hole rectangle in logical pixels, or null on devices
-     * without a cutout (and on Android below 9, where the API does not exist).
-     */
-    private fun cutoutRect(): Map<String, Double>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
-        val cutout: DisplayCutout =
-            window?.decorView?.rootWindowInsets?.displayCutout ?: return null
-        val bounds = cutout.boundingRects.firstOrNull() ?: return null
-        val density = resources.displayMetrics.density
-        return mapOf(
-            "left" to bounds.left / density.toDouble(),
-            "top" to bounds.top / density.toDouble(),
-            "right" to bounds.right / density.toDouble(),
-            "bottom" to bounds.bottom / density.toDouble(),
-        )
     }
 
     /**

@@ -8,11 +8,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/pdf_viewer_provider.dart';
-import '../services/display_cutout.dart';
 import '../services/haptics.dart';
 import '../services/pdf_search_service.dart';
 import '../theme/expressive.dart';
@@ -38,8 +36,8 @@ class PdfViewerScreen extends StatefulWidget {
 class _PdfViewerScreenState extends State<PdfViewerScreen>
     with SingleTickerProviderStateMixin {
   static const double _horizontalPadding = 16;
-  // The page column starts below the island: a 92dp band of breathing room
-  // above page one.
+  // The page column starts below the floating header: a 92dp band of breathing
+  // room above page one.
   static const double _topPadding = 92;
   static const double _pageGap = 16;
 
@@ -69,6 +67,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   Duration? _lastTick;
   int _seenRevision = 0;
+  bool _controlsVisible = true;
   int _restoreRevision = -1;
   Timer? _scrollSaveTimer;
 
@@ -76,18 +75,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   // the page settles (and only while the controls are on screen).
   bool _statusBarHidden = false;
   Timer? _statusBarRevealTimer;
-
-  // The island: a pure-black capsule just below the status-bar strip, aligned
-  // with the camera cutout. It stays collapsed until tapped, then grows into
-  // the whole reader control panel.
-  static const String _islandOffsetKey = 'reader_island_offset';
-  static const double _islandWidth = 188;
-  static const double _islandHeight = 46;
-  static const double _islandExpandedHeight = 156;
-  bool _islandExpanded = false;
-  double _islandOffset = 0; // horizontal nudge, as a fraction of screen width
-  DisplayCutout? _cutout;
-  Size? _lastScreenSize;
 
   // Find (Google Drive-style find-in-page overlay).
   bool _findOpen = false;
@@ -118,7 +105,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     // The reader starts with its chrome visible; make sure a previous
     // immersive session did not leave the status bar hidden.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    unawaited(_loadIslandState());
 
     final initialPath = widget.initialPath;
     if (initialPath != null &&
@@ -132,18 +118,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       // path — apply the saved position directly.
       WidgetsBinding.instance.addPostFrameCallback(_tryRestoreScrollPosition);
     }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Rotating moves the cutout (usually to the side), so the camera rect is
-    // re-read whenever the screen shape changes.
-    final size = MediaQuery.sizeOf(context);
-    if (_lastScreenSize != null && _lastScreenSize != size) {
-      unawaited(_refreshCutout());
-    }
-    _lastScreenSize = size;
   }
 
   @override
@@ -589,75 +563,13 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     }
   }
 
-  void _handlePageTap() {
-    // The island is the only control surface: a tap on the page just puts it
-    // away. It never opens it, so the controls only ever come down from the
-    // camera area.
-    if (!_islandExpanded) return;
-    setState(() => _islandExpanded = false);
-    _statusBarRevealTimer?.cancel();
-    _setStatusBarHidden(false);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Island
-  // ---------------------------------------------------------------------------
-
-  Future<void> _loadIslandState() async {
-    final cutout = await DisplayCutoutService.query();
-    final prefs = await SharedPreferences.getInstance();
-    final stored = (prefs.getDouble(_islandOffsetKey) ?? 0).clamp(-0.6, 0.6);
-    if (!mounted) return;
-    setState(() {
-      _cutout = cutout;
-      _islandOffset = stored.toDouble();
-    });
-  }
-
-  Future<void> _refreshCutout() async {
-    final cutout = await DisplayCutoutService.query();
-    if (!mounted) return;
-    setState(() => _cutout = cutout);
-  }
-
-  void _toggleIsland() {
+  void _toggleControls() {
     if (!_provider.hasDocument) return;
-    Haptics.tap();
-    setState(() => _islandExpanded = !_islandExpanded);
+    setState(() => _controlsVisible = !_controlsVisible);
     _statusBarRevealTimer?.cancel();
-    _setStatusBarHidden(false);
-  }
-
-  /// Centres the island on the camera, then applies the reader's nudge,
-  /// clamped so the capsule can never leave the screen.
-  double _islandCenterX(DisplayCutout? cutout, double width) {
-    final defaultCenter = cutout != null ? cutout.centerX : width / 2;
-    final minCenter = _islandWidth / 2 + 8;
-    final maxCenter = width - _islandWidth / 2 - 8;
-    if (maxCenter <= minCenter) return width / 2;
-    return (defaultCenter + _islandOffset * width).clamp(minCenter, maxCenter);
-  }
-
-  void _dragIsland(DragUpdateDetails details) {
-    final width = MediaQuery.sizeOf(context).width;
-    if (width <= 0) return;
-    setState(() {
-      _islandOffset = (_islandOffset + details.delta.dx / width).clamp(
-        -0.6,
-        0.6,
-      );
-    });
-  }
-
-  void _resetIslandAlignment() {
-    Haptics.selection();
-    setState(() => _islandOffset = 0);
-    unawaited(_saveIslandOffset());
-  }
-
-  Future<void> _saveIslandOffset() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_islandOffsetKey, _islandOffset);
+    // Chrome on screen means the status bar is useful; hiding the controls is
+    // also the signal for full immersive reading.
+    _setStatusBarHidden(!_controlsVisible);
   }
 
   /// Hides or shows only the status bar; the navigation bar stays put.
@@ -679,7 +591,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     _statusBarRevealTimer?.cancel();
     _statusBarRevealTimer = Timer(const Duration(milliseconds: 600), () {
       if (!mounted) return;
-      _setStatusBarHidden(false);
+      if (_controlsVisible || _findOpen) _setStatusBarHidden(false);
     });
   }
 
@@ -787,38 +699,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     // The live inset, so the floating chrome rises into the space the status
     // bar frees up and drops back when it returns.
     final topInset = MediaQuery.paddingOf(context).top;
-    final media = MediaQuery.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
-
-    // Island geometry. The raw (view) inset survives the status bar hiding, so
-    // the island keeps its place instead of jumping when the bar comes and
-    // goes. It sits clear of the status-bar strip: a pill drawn inside that
-    // strip cannot receive taps, because the system bar sits above the app.
-    final screenWidth = media.size.width;
-    final viewTop = media.viewPadding.top;
-    final cutout = _cutout;
-    final islandTop = (viewTop + 6).clamp(6.0, 120.0);
-    final islandCenterX = _islandCenterX(cutout, screenWidth);
-    // Expanded, the island becomes the whole reader control surface: a wide
-    // card that still grows out of the camera, so it stays centred on it.
-    final islandExpandedWidth = (screenWidth - 32).clamp(_islandWidth, 380.0);
-    // Grow the card a little for large system text so nothing has to be
-    // clipped.
-    final textScale = media.textScaler.scale(1).clamp(1.0, 1.4);
-    final currentIslandHeight = _islandExpanded
-        ? _islandExpandedHeight * textScale
-        : _islandHeight;
-    // The card stays inside the screen even when the user has nudged the pill
-    // off-centre.
-    final maxExpandedLeft = screenWidth - islandExpandedWidth - 12.0;
-    final expandedLeft = (islandCenterX - islandExpandedWidth / 2).clamp(
-      12.0,
-      maxExpandedLeft < 12.0 ? 12.0 : maxExpandedLeft,
-    );
-    final currentIslandLeft = _islandExpanded
-        ? expandedLeft
-        : islandCenterX - _islandWidth / 2;
-    final islandBottom = islandTop + currentIslandHeight;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Transparent status bar: the document shows through the strip instead
@@ -865,7 +746,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 onPointerCancel: _handlePointerEnd,
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onTap: _handlePageTap,
+                  onTap: _toggleControls,
                   child: ValueListenableBuilder<double>(
                     valueListenable: _zoomNotifier,
                     builder: (context, zoom, _) {
@@ -885,52 +766,24 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               ),
             ),
 
-            // The island. Collapsed it is a pill on the camera axis; tapping it
-            // grows the same capsule into the full reader control surface, so
-            // the controls live in it rather than in a separate header.
-            if (!_findOpen)
-              AnimatedPositioned(
+            // Top bar / find bar (find replaces the top bar when open)
+            Align(
+              alignment: Alignment.topCenter,
+              child: AnimatedPadding(
                 duration: Expressive.settleDuration,
                 curve: Expressive.settle,
-                top: islandTop,
-                left: currentIslandLeft,
-                width: _islandExpanded ? islandExpandedWidth : _islandWidth,
-                height: currentIslandHeight,
-                child: Selector<PdfViewerProvider, bool>(
-                  selector: (_, provider) =>
-                      provider.hasDocument && !provider.isLoading,
-                  builder: (context, show, _) {
-                    return IgnorePointer(
-                      ignoring: !show,
-                      child: AnimatedOpacity(
-                        duration: show
-                            ? Expressive.enterDuration
-                            : Expressive.exitDuration,
-                        curve: show ? Expressive.enter : Expressive.exit,
-                        opacity: show ? 1 : 0,
-                        child: _ReaderIsland(
-                          currentPage: _currentPage,
-                          pageCount: _provider.pageCount,
-                          progress: _progress,
-                          onTap: _toggleIsland,
-                          onCollapse: () {
-                            if (_islandExpanded) _toggleIsland();
-                          },
-                          onBack: () => Navigator.of(context).maybePop(),
-                          onSearch: _openFind,
-                          onRestart: _restart,
-                          expandedHeight: _islandExpandedHeight * textScale,
-                          onResetAlignment: _resetIslandAlignment,
-                          onDragUpdate: _islandExpanded ? null : _dragIsland,
-                          onDragEnd: _islandExpanded
-                              ? null
-                              : (_) => unawaited(_saveIslandOffset()),
-                        ),
-                      ),
-                    );
-                  },
+                padding: EdgeInsets.only(top: topInset),
+                child: _Chrome(
+                  visible: _controlsVisible && !_findOpen,
+                  fromTop: true,
+                  child: _TopBar(
+                    onBack: () => Navigator.of(context).maybePop(),
+                    onSearch: _openFind,
+                    progress: _progress,
+                  ),
                 ),
               ),
+            ),
             // The find bar is only mounted while open: keeping a TextField in
             // the tree (even faded out) let autofocus pop the keyboard the
             // moment the reader opened.
@@ -961,12 +814,35 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 ),
               ),
 
+            // Bottom controls
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Selector<PdfViewerProvider, bool>(
+                selector: (_, provider) =>
+                    provider.hasDocument && !provider.isLoading,
+                builder: (context, showControls, _) {
+                  return _Chrome(
+                    visible: _controlsVisible && showControls,
+                    fromTop: false,
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.only(bottom: 8),
+                      child: _BottomControls(
+                        currentPage: _currentPage,
+                        onRestart: _restart,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
             // Side scrollbar: grab the thumb to scrub through the document.
             AnimatedPositioned(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              top: islandBottom + (_islandExpanded ? 14 : 18),
-              bottom: 24,
+              top: (_controlsVisible ? 92 : 16) + topInset,
+              bottom: _controlsVisible ? 210 : 24,
               right: 0,
               child: Selector<PdfViewerProvider, bool>(
                 selector: (_, provider) =>
@@ -1175,440 +1051,163 @@ class _Chrome extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// Island
+// Top bar
 // -----------------------------------------------------------------------------
 
-/// The reader control surface. Collapsed it is a pure-black pill sitting just
-/// under the status bar and horizontally aligned with the camera punch hole:
-/// page readout left, play/pause right. Tapping it morphs the same capsule into
-/// the control card, so the reader chrome lives *inside* the island instead of
-/// in a separate header. It never overlaps the status-bar strip itself: a
-/// control drawn in there cannot receive taps.
-class _ReaderIsland extends StatelessWidget {
-  const _ReaderIsland({
-    required this.currentPage,
-    required this.pageCount,
-    required this.progress,
-    required this.onTap,
-    required this.onCollapse,
+class _TopBar extends StatelessWidget {
+  const _TopBar({
     required this.onBack,
     required this.onSearch,
-    required this.onRestart,
-    required this.expandedHeight,
-    required this.onResetAlignment,
-    required this.onDragUpdate,
-    required this.onDragEnd,
-  });
-
-  final ValueListenable<int> currentPage;
-  final int pageCount;
-  final ValueListenable<double> progress;
-  final double expandedHeight;
-  final VoidCallback onTap;
-  final VoidCallback onCollapse;
-  final VoidCallback onBack;
-  final VoidCallback onSearch;
-  final VoidCallback onRestart;
-  final VoidCallback onResetAlignment;
-  final GestureDragUpdateCallback? onDragUpdate;
-  final GestureDragEndCallback? onDragEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final height = constraints.maxHeight;
-        // Content only flips once the capsule has actually reached panel size:
-        // mid-morph both layouts would be squeezed, and the pill is the right
-        // thing to show while the shape is still small.
-        final expanded =
-            constraints.maxWidth > 280 && height >= expandedHeight - 1;
-        final shape = BorderRadius.circular((height / 2).clamp(0.0, 34.0));
-
-        return Semantics(
-          button: true,
-          label: 'Reader controls',
-          hint: expanded
-              ? 'Tap the empty space to collapse'
-              : 'Tap for the controls, drag sideways to align, hold to reset',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: expanded ? onCollapse : onTap,
-            onLongPress: expanded ? null : onResetAlignment,
-            onHorizontalDragUpdate: expanded ? null : onDragUpdate,
-            onHorizontalDragEnd: expanded ? null : onDragEnd,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                // Deliberately pure black, unlike the palette: the island reads
-                // as hardware, not as app chrome.
-                color: const Color(0xFF000000),
-                borderRadius: shape,
-                boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: expanded ? 0.46 : 0.3,
-                    ),
-                    blurRadius: expanded ? 30 : 16,
-                    offset: const Offset(0, 8),
-                    spreadRadius: -4,
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: shape,
-                // No cross-fade here: the swap happens only when the capsule
-                // has finished growing (or just started shrinking), so neither
-                // layout is ever laid out at the other's size.
-                child: expanded
-                    ? _IslandExpanded(
-                        currentPage: currentPage,
-                        progress: progress,
-                        onBack: onBack,
-                        onSearch: onSearch,
-                        onRestart: onRestart,
-                        onCollapse: onCollapse,
-                      )
-                    : _IslandCollapsed(
-                        currentPage: currentPage,
-                        pageCount: pageCount,
-                        progress: progress,
-                      ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// The resting pill: page and progress on the left, play/pause on the right.
-/// It sits below the camera, so there is no lens gap to keep clear.
-class _IslandCollapsed extends StatelessWidget {
-  const _IslandCollapsed({
-    required this.currentPage,
-    required this.pageCount,
     required this.progress,
   });
 
-  final ValueListenable<int> currentPage;
-  final int pageCount;
-  final ValueListenable<double> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          // Equal flex on both sides keeps the two halves balanced.
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: currentPage,
-                    builder: (context, page, _) => Text(
-                      '$page / $pageCount',
-                      maxLines: 1,
-                      style: textTheme.labelMedium?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.92),
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                _IslandProgress(progress: progress),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Selector<PdfViewerProvider, bool>(
-                selector: (_, provider) => provider.isRunning,
-                builder: (context, running, _) {
-                  return _IslandPlayButton(
-                    running: running,
-                    size: 26,
-                    onTap: () {
-                      Haptics.toggle();
-                      context.read<PdfViewerProvider>().toggle();
-                    },
-                  );
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The opened island: the entire reader control surface, drawn on the same
-/// black capsule. Back, title and search on top; play, speed and restart below.
-class _IslandExpanded extends StatelessWidget {
-  const _IslandExpanded({
-    required this.currentPage,
-    required this.progress,
-    required this.onBack,
-    required this.onSearch,
-    required this.onRestart,
-    required this.onCollapse,
-  });
-
-  final ValueListenable<int> currentPage;
-  final ValueListenable<double> progress;
   final VoidCallback onBack;
   final VoidCallback onSearch;
-  final VoidCallback onRestart;
-  final VoidCallback onCollapse;
+  final ValueListenable<double> progress;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
-    final foreground = Colors.white.withValues(alpha: 0.96);
-
-    return Consumer<PdfViewerProvider>(
-      builder: (context, provider, _) {
-        final enabled = provider.hasDocument && !provider.isLoading;
-        final state = !enabled
-            ? 'No document'
-            : provider.isRunning
-            ? 'Reading'
-            : 'Paused';
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          child: Column(
-            children: [
-              // The reading controls.
-              Row(
-                children: [
-                  _PlayButton(
-                    running: provider.isRunning,
-                    enabled: enabled,
-                    size: 52,
-                    onTap: () {
-                      Haptics.toggle();
-                      provider.toggle();
-                    },
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              'Speed',
-                              style: textTheme.labelSmall?.copyWith(
-                                color: Colors.white.withValues(alpha: 0.6),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              provider.speedLabel,
-                              style: textTheme.labelMedium?.copyWith(
-                                color: palette.amber,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            year2023: false,
-                            trackHeight: 6,
-                            activeTrackColor: palette.amber,
-                            inactiveTrackColor: Colors.white.withValues(
-                              alpha: 0.18,
-                            ),
-                            thumbColor: palette.amber,
-                            overlayColor: palette.amber.withValues(alpha: 0.16),
-                            overlayShape: SliderComponentShape.noOverlay,
-                          ),
-                          child: Slider(
-                            value: provider.speed,
-                            min: PdfViewerProvider.minSpeed,
-                            max: PdfViewerProvider.maxSpeed,
-                            divisions: 75,
-                            label: provider.speedLabel,
-                            onChanged: enabled ? provider.setSpeed : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  _CircleIconButton(
-                    icon: Icons.vertical_align_top_rounded,
-                    onPressed: enabled ? onRestart : null,
-                    tooltip: 'Back to first page',
-                    background: Colors.white.withValues(alpha: 0.13),
-                    foreground: foreground,
-                    size: 36,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Divider(
-                height: 1,
-                thickness: 1,
-                color: Colors.white.withValues(alpha: 0.1),
-              ),
-              const SizedBox(height: 6),
-              // Everything that is not a reading control lives along the
-              // bottom of the card: back, the document, search and collapse.
-              Row(
-                children: [
-                  _CircleIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    onPressed: onBack,
-                    tooltip: 'Back',
-                    background: Colors.white.withValues(alpha: 0.13),
-                    foreground: foreground,
-                    size: 34,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          provider.fileName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            color: foreground,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        ValueListenableBuilder<int>(
-                          valueListenable: currentPage,
-                          builder: (context, page, _) => Text(
-                            enabled
-                                ? 'Page $page of ${provider.pageCount} · $state'
-                                : state,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.6),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _CircleIconButton(
-                    icon: Icons.search_rounded,
-                    onPressed: enabled ? onSearch : null,
-                    tooltip: 'Search in PDF',
-                    background: palette.amber,
-                    foreground: const Color(0xFF000000),
-                    size: 34,
-                  ),
-                  const SizedBox(width: 6),
-                  _CircleIconButton(
-                    icon: Icons.keyboard_arrow_up_rounded,
-                    onPressed: onCollapse,
-                    tooltip: 'Hide controls',
-                    background: Colors.white.withValues(alpha: 0.13),
-                    foreground: foreground,
-                    size: 34,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              _IslandProgress(progress: progress),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _IslandProgress extends StatelessWidget {
-  const _IslandProgress({required this.progress});
-
-  final ValueListenable<double> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = context.watch<PaletteController>().palette.amber;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(2),
-      child: SizedBox(
-        height: 3,
-        child: ValueListenableBuilder<double>(
-          valueListenable: progress,
-          builder: (context, value, _) => LinearProgressIndicator(
-            value: value.clamp(0.0, 1.0),
-            backgroundColor: Colors.white.withValues(alpha: 0.16),
-            valueColor: AlwaysStoppedAnimation<Color>(accent),
-          ),
-        ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final shape = Expressive.shape(
+      Expressive.radiusLarge,
+      side: BorderSide(
+        color: colorScheme.outlineVariant.withValues(alpha: 0.7),
       ),
     );
-  }
-}
 
-class _IslandPlayButton extends StatelessWidget {
-  const _IslandPlayButton({
-    required this.running,
-    required this.onTap,
-    this.size = 26,
-  });
-
-  final bool running;
-  final VoidCallback onTap;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = context.watch<PaletteController>().palette.amber;
-
-    return PressableScale(
-      enabled: true,
-      onTap: onTap,
-      pressedScale: 0.88,
-      semanticLabel: running ? 'Pause auto-scroll' : 'Start auto-scroll',
-      child: SizedBox(
-        width: size + 6,
-        height: size + 6,
-        child: AnimatedSwitcher(
-          duration: Expressive.settleDuration,
-          switchInCurve: Expressive.enter,
-          switchOutCurve: Expressive.exit,
-          transitionBuilder: (child, animation) => ScaleTransition(
-            scale: animation,
-            child: FadeTransition(opacity: animation, child: child),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Container(
+        decoration: ShapeDecoration(
+          shape: shape,
+          // Tonal wash rather than a flat fill: it gives the floating bar a
+          // sense of material without a border-only look.
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              colorScheme.surfaceContainerLow,
+              Color.lerp(
+                colorScheme.surfaceContainerLow,
+                colorScheme.surfaceContainerHigh,
+                0.55,
+              )!,
+            ],
           ),
-          child: Icon(
-            running ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            key: ValueKey<bool>(running),
-            size: size,
-            color: accent,
+          shadows: Expressive.floatingShadow(
+            palette.navy,
+            alpha: isDark ? 0.55 : 0.16,
+            blur: 28,
+            y: 12,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    _CircleIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      onPressed: onBack,
+                      tooltip: 'Back',
+                      background: colorScheme.surfaceContainerHighest,
+                      foreground: colorScheme.onSurface,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child:
+                          Selector<
+                            PdfViewerProvider,
+                            ({String name, int pages})
+                          >(
+                            selector: (_, provider) => (
+                              name: provider.fileName,
+                              pages: provider.pageCount,
+                            ),
+                            builder: (context, info, _) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    info.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                    ),
+                                  ),
+                                  if (info.pages > 0)
+                                    Text(
+                                      '${info.pages} pages',
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                    ),
+                    const SizedBox(width: 8),
+                    Selector<PdfViewerProvider, bool>(
+                      selector: (_, provider) =>
+                          provider.hasDocument && !provider.isLoading,
+                      builder: (context, canSearch, _) {
+                        return _CircleIconButton(
+                          icon: Icons.search_rounded,
+                          onPressed: canSearch ? onSearch : null,
+                          tooltip: 'Search in PDF',
+                          background: colorScheme.primary,
+                          foreground: colorScheme.onPrimary,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Inset from the squircle's curved sides so the track's rounded
+                // ends are never clipped, and slightly narrower than the bar.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: progress,
+                    builder: (context, value, _) {
+                      final clamped = value.clamp(0.0, 1.0);
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: Container(
+                          height: 5,
+                          alignment: Alignment.centerLeft,
+                          color: colorScheme.primary.withValues(alpha: 0.12),
+                          child: FractionallySizedBox(
+                            widthFactor: clamped,
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
           ),
         ),
       ),
@@ -1667,6 +1266,195 @@ class _CircleIconButton extends StatelessWidget {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Bottom controls
+// -----------------------------------------------------------------------------
+
+class _BottomControls extends StatelessWidget {
+  const _BottomControls({required this.currentPage, required this.onRestart});
+
+  final ValueNotifier<int> currentPage;
+  final VoidCallback onRestart;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final palette = context.watch<PaletteController>().palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final shape = Expressive.shape(Expressive.radiusXLarge);
+    // A navy panel warmed slightly toward the paper color at the far corner:
+    // just enough gradient to feel lit, never a glossy effect.
+    final panelGradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [palette.navy, Color.lerp(palette.navy, palette.tan, 0.10)!],
+    );
+
+    return Consumer<PdfViewerProvider>(
+      builder: (context, provider, _) {
+        final enabled = provider.hasDocument && !provider.isLoading;
+        final state = !enabled
+            ? 'No document'
+            : provider.isRunning
+            ? 'Reading'
+            : 'Paused';
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Container(
+            decoration: ShapeDecoration(
+              shape: shape,
+              gradient: panelGradient,
+              shadows: Expressive.floatingShadow(
+                palette.navy,
+                alpha: isDark ? 0.6 : 0.28,
+                blur: 40,
+                y: 18,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              shape: shape,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 14, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        _PlayButton(
+                          running: provider.isRunning,
+                          enabled: enabled,
+                          onTap: () {
+                            Haptics.toggle();
+                            provider.toggle();
+                          },
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                state,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleLarge?.copyWith(
+                                  color: palette.tan,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.6,
+                                  fontSize: 22,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                provider.paceLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: palette.tanMuted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<int>(
+                          valueListenable: currentPage,
+                          builder: (context, page, _) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: ShapeDecoration(
+                                color: palette.tan,
+                                shape: Expressive.shape(14),
+                              ),
+                              child: Text(
+                                enabled ? '$page/${provider.pageCount}' : '–/–',
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: palette.navy,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 4),
+                        _CircleIconButton(
+                          icon: Icons.vertical_align_top_rounded,
+                          onPressed: enabled ? onRestart : null,
+                          tooltip: 'Back to first page',
+                          background: palette.navyHigh,
+                          foreground: palette.tan,
+                          size: 40,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        year2023: false,
+                        trackHeight: 12,
+                        activeTrackColor: palette.amber,
+                        inactiveTrackColor: palette.tan.withValues(alpha: 0.16),
+                        thumbColor: palette.amber,
+                        overlayShape: SliderComponentShape.noOverlay,
+                      ),
+                      child: Slider(
+                        value: provider.speed,
+                        min: PdfViewerProvider.minSpeed,
+                        max: PdfViewerProvider.maxSpeed,
+                        divisions: 75,
+                        label: provider.speedLabel,
+                        onChanged: enabled ? provider.setSpeed : null,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Slower',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: palette.tanMuted,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            provider.speedLabel,
+                            style: textTheme.labelLarge?.copyWith(
+                              color: palette.amber,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          Text(
+                            'Faster',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: palette.tanMuted,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// The one primary control in the reader: a solid circle that never carries a
 /// shadow. Its icon swaps with the state.
 class _PlayButton extends StatelessWidget {
@@ -1674,13 +1462,11 @@ class _PlayButton extends StatelessWidget {
     required this.running,
     required this.enabled,
     required this.onTap,
-    this.size = 66,
   });
 
   final bool running;
   final bool enabled;
   final VoidCallback onTap;
-  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -1692,8 +1478,8 @@ class _PlayButton extends StatelessWidget {
       pressedScale: 0.9,
       semanticLabel: running ? 'Pause auto-scroll' : 'Start auto-scroll',
       child: Container(
-        width: size,
-        height: size,
+        width: 66,
+        height: 66,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: LinearGradient(
@@ -1726,7 +1512,7 @@ class _PlayButton extends StatelessWidget {
             child: Icon(
               running ? Icons.pause_rounded : Icons.play_arrow_rounded,
               key: ValueKey<bool>(running),
-              size: size * 0.52,
+              size: 34,
               color: enabled ? palette.navy : palette.tanMuted,
             ),
           ),
