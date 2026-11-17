@@ -227,7 +227,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: SizedBox(
                     height: 54,
                     child: FilledButton.icon(
-                      onPressed: _picking ? null : _pickAndOpen,
+                      onPressed: _picking
+                          ? null
+                          : () {
+                              Haptics.tap();
+                              _pickAndOpen();
+                            },
                       icon: _picking
                           ? SizedBox(
                               width: 18,
@@ -321,7 +326,10 @@ class _RecentCard extends StatelessWidget {
         shape: clipShape,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onOpen,
+          onTap: () {
+            Haptics.tap();
+            onOpen();
+          },
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
             child: Column(
@@ -542,7 +550,15 @@ class _SpeedCard extends StatelessWidget {
                     max: PdfViewerProvider.maxSpeed,
                     divisions: 75,
                     label: provider.speedLabel,
-                    onChanged: provider.setSpeed,
+                    // One tick per quarter step: the slider feels notched
+                    // rather than smooth, and matches the preset chips.
+                    onChanged: (value) {
+                      final before = (provider.speed * 4).round();
+                      provider.setSpeed(value);
+                      if ((value * 4).round() != before) {
+                        Haptics.selection();
+                      }
+                    },
                   ),
                 ),
                 const SizedBox(height: 8),

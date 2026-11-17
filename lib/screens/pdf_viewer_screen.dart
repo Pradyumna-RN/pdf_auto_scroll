@@ -565,6 +565,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   void _toggleControls() {
     if (!_provider.hasDocument) return;
+    Haptics.selection();
     setState(() => _controlsVisible = !_controlsVisible);
     _statusBarRevealTimer?.cancel();
     // Chrome on screen means the status bar is useful; hiding the controls is
@@ -1255,7 +1256,12 @@ class _CircleIconButton extends StatelessWidget {
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onPressed,
+            onTap: onPressed == null
+                ? null
+                : () {
+                    Haptics.tap();
+                    onPressed!();
+                  },
             child: Icon(icon, size: size * 0.5, color: tint),
           ),
         ),
@@ -1411,7 +1417,17 @@ class _BottomControls extends StatelessWidget {
                         max: PdfViewerProvider.maxSpeed,
                         divisions: 75,
                         label: provider.speedLabel,
-                        onChanged: enabled ? provider.setSpeed : null,
+                        // A tick every quarter step, so dragging the speed
+                        // feels notched instead of silent.
+                        onChanged: enabled
+                            ? (value) {
+                                final before = (provider.speed * 4).round();
+                                provider.setSpeed(value);
+                                if ((value * 4).round() != before) {
+                                  Haptics.selection();
+                                }
+                              }
+                            : null,
                       ),
                     ),
                     Padding(
@@ -2019,7 +2035,10 @@ class _MessageView extends StatelessWidget {
             SizedBox(
               height: 60,
               child: FilledButton.icon(
-                onPressed: onAction,
+                onPressed: () {
+                  Haptics.tap();
+                  onAction();
+                },
                 icon: const Icon(Icons.folder_open_rounded),
                 label: Text(actionLabel),
               ),
@@ -2243,7 +2262,12 @@ class _MiniIconButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onPressed,
+            onTap: onPressed == null
+                ? null
+                : () {
+                    Haptics.tap();
+                    onPressed!();
+                  },
             child: Icon(icon, size: 20, color: color),
           ),
         ),

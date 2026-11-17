@@ -106,13 +106,25 @@ class _PaletteSheetState extends State<PaletteSheet> {
   }
 
   void _applyWheel(HSVColor next) {
+    final previous = _hsv;
     setState(() => _hsv = next);
     context.read<PaletteController>().setColor(_slot, next.toColor());
     _syncFields();
+    // The wheel has no discrete stops, so tick on coarse buckets: every 10
+    // degrees of hue or 10% of saturation.
+    if ((next.hue / 10).round() != (previous.hue / 10).round() ||
+        (next.saturation * 10).round() != (previous.saturation * 10).round()) {
+      Haptics.selection();
+    }
   }
 
   void _applyHsvValue(double value) {
+    final previous = _hsv.value;
     _applyWheel(_hsv.withValue(value));
+    // Brightness: one tick per 5%, so the slider reads as a stepped dial.
+    if ((value * 20).round() != (previous * 20).round()) {
+      Haptics.selection();
+    }
   }
 
   Future<void> _applyPreset((String, int, int, int) preset) async {
@@ -491,7 +503,10 @@ class _PaletteSheetState extends State<PaletteSheet> {
                         shape: Expressive.shape(16),
                         clipBehavior: Clip.antiAlias,
                         child: IconButton(
-                          onPressed: _reset,
+                          onPressed: () {
+                            Haptics.tap();
+                            _reset();
+                          },
                           tooltip: 'Reset to defaults',
                           icon: const Icon(Icons.restart_alt_rounded),
                         ),
@@ -600,7 +615,10 @@ class _PaletteSheetState extends State<PaletteSheet> {
                     child: SizedBox(
                       height: 58,
                       child: FilledButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () {
+                          Haptics.tap();
+                          Navigator.of(context).pop();
+                        },
                         child: const Text('Done'),
                       ),
                     ),
