@@ -8,9 +8,11 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../services/display_cutout.dart';
 import '../services/haptics.dart';
 import '../services/pdf_search_service.dart';
 import '../theme/expressive.dart';
@@ -76,6 +78,16 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   bool _statusBarHidden = false;
   Timer? _statusBarRevealTimer;
 
+  // The island: a pure-black capsule parked on the camera cutout. It stays
+  // collapsed until tapped, then the header drops down beneath it.
+  static const String _islandOffsetKey = 'reader_island_offset';
+  static const double _islandWidth = 188;
+  static const double _islandHeight = 46;
+  bool _headerOpen = false;
+  double _islandOffset = 0; // horizontal nudge, as a fraction of screen width
+  DisplayCutout? _cutout;
+  Size? _lastScreenSize;
+
   // Find (Google Drive-style find-in-page overlay).
   bool _findOpen = false;
   String _findQuery = '';
@@ -105,6 +117,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     // The reader starts with its chrome visible; make sure a previous
     // immersive session did not leave the status bar hidden.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    unawaited(_loadIslandState());
 
     final initialPath = widget.initialPath;
     if (initialPath != null &&
@@ -118,6 +131,18 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       // path — apply the saved position directly.
       WidgetsBinding.instance.addPostFrameCallback(_tryRestoreScrollPosition);
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Rotating moves the cutout (usually to the side), so the camera rect is
+    // re-read whenever the screen shape changes.
+    final size = MediaQuery.sizeOf(context);
+    if (_lastScreenSize != null && _lastScreenSize != size) {
+      unawaited(_refreshCutout());
+    }
+    _lastScreenSize = size;
   }
 
   @override
@@ -565,11 +590,77 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   void _toggleControls() {
     if (!_provider.hasDocument) return;
-    setState(() => _controlsVisible = !_controlsVisible);
+    setState(() {
+      // A tap on the page never opens the header: that is the island's job.
+      // It only puts the header away, and toggles the bottom controls.
+      _headerOpen = false;
+      _controlsVisible = !_controlsVisible;
+    });
     _statusBarRevealTimer?.cancel();
     // Chrome on screen means the status bar is useful; hiding the controls is
     // also the signal for full immersive reading.
     _setStatusBarHidden(!_controlsVisible);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Island
+  // ---------------------------------------------------------------------------
+
+  Future<void> _loadIslandState() async {
+    final cutout = await DisplayCutoutService.query();
+    final prefs = await SharedPreferences.getInstance();
+    final stored = (prefs.getDouble(_islandOffsetKey) ?? 0).clamp(-0.6, 0.6);
+    if (!mounted) return;
+    setState(() {
+      _cutout = cutout;
+      _islandOffset = stored.toDouble();
+    });
+  }
+
+  Future<void> _refreshCutout() async {
+    final cutout = await DisplayCutoutService.query();
+    if (!mounted) return;
+    setState(() => _cutout = cutout);
+  }
+
+  void _toggleHeader() {
+    if (!_provider.hasDocument) return;
+    Haptics.tap();
+    setState(() => _headerOpen = !_headerOpen);
+    _statusBarRevealTimer?.cancel();
+    _setStatusBarHidden(!(_headerOpen || _controlsVisible));
+  }
+
+  /// Centres the island on the camera, then applies the reader's nudge,
+  /// clamped so the capsule can never leave the screen.
+  double _islandCenterX(DisplayCutout? cutout, double width) {
+    final defaultCenter = cutout != null ? cutout.centerX : width / 2;
+    final minCenter = _islandWidth / 2 + 8;
+    final maxCenter = width - _islandWidth / 2 - 8;
+    if (maxCenter <= minCenter) return width / 2;
+    return (defaultCenter + _islandOffset * width).clamp(minCenter, maxCenter);
+  }
+
+  void _dragIsland(DragUpdateDetails details) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width <= 0) return;
+    setState(() {
+      _islandOffset = (_islandOffset + details.delta.dx / width).clamp(
+        -0.6,
+        0.6,
+      );
+    });
+  }
+
+  void _resetIslandAlignment() {
+    Haptics.selection();
+    setState(() => _islandOffset = 0);
+    unawaited(_saveIslandOffset());
+  }
+
+  Future<void> _saveIslandOffset() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_islandOffsetKey, _islandOffset);
   }
 
   /// Hides or shows only the status bar; the navigation bar stays put.
@@ -591,7 +682,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     _statusBarRevealTimer?.cancel();
     _statusBarRevealTimer = Timer(const Duration(milliseconds: 600), () {
       if (!mounted) return;
-      if (_controlsVisible || _findOpen) _setStatusBarHidden(false);
+      if (_controlsVisible || _headerOpen || _findOpen) {
+        _setStatusBarHidden(false);
+      }
     });
   }
 
@@ -699,7 +792,22 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     // The live inset, so the floating chrome rises into the space the status
     // bar frees up and drops back when it returns.
     final topInset = MediaQuery.paddingOf(context).top;
+    final media = MediaQuery.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
+
+    // Island geometry. The raw (view) inset survives the status bar hiding, so
+    // the island keeps covering the camera instead of jumping up with it.
+    final screenWidth = media.size.width;
+    final viewTop = media.viewPadding.top;
+    final cutout = _cutout;
+    final islandCenterY = cutout != null
+        ? cutout.centerY
+        : (viewTop > 0 ? viewTop * 0.5 : 22.0);
+    final islandTop = (islandCenterY - _islandHeight / 2).clamp(0.0, 60.0);
+    final islandBottom = islandTop + _islandHeight;
+    // Header drops out from under the island, not from the screen edge.
+    final headerTop = islandTop + _islandHeight + 8;
+    final islandCenterX = _islandCenterX(cutout, screenWidth);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Transparent status bar: the document shows through the strip instead
@@ -766,15 +874,51 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               ),
             ),
 
-            // Top bar / find bar (find replaces the top bar when open)
+            // The island: the collapsed reader control parked on the camera.
+            // Tapping it drops the header out from underneath.
+            if (!_findOpen)
+              Positioned(
+                top: islandTop,
+                left: islandCenterX - _islandWidth / 2,
+                width: _islandWidth,
+                height: _islandHeight,
+                child: Selector<PdfViewerProvider, bool>(
+                  selector: (_, provider) =>
+                      provider.hasDocument && !provider.isLoading,
+                  builder: (context, show, _) {
+                    return IgnorePointer(
+                      ignoring: !show,
+                      child: AnimatedOpacity(
+                        duration: show
+                            ? Expressive.enterDuration
+                            : Expressive.exitDuration,
+                        curve: show ? Expressive.enter : Expressive.exit,
+                        opacity: show ? 1 : 0,
+                        child: _ReaderIsland(
+                          currentPage: _currentPage,
+                          pageCount: _provider.pageCount,
+                          progress: _progress,
+                          headerOpen: _headerOpen,
+                          onTap: _toggleHeader,
+                          onResetAlignment: _resetIslandAlignment,
+                          onDragUpdate: _dragIsland,
+                          onDragEnd: (_) => unawaited(_saveIslandOffset()),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+            // Header, dropping down from under the island.
             Align(
               alignment: Alignment.topCenter,
               child: AnimatedPadding(
                 duration: Expressive.settleDuration,
                 curve: Expressive.settle,
-                padding: EdgeInsets.only(top: topInset),
+                padding: EdgeInsets.only(top: headerTop),
                 child: _Chrome(
-                  visible: _controlsVisible && !_findOpen,
+                  visible: _headerOpen && !_findOpen,
                   fromTop: true,
                   child: _TopBar(
                     onBack: () => Navigator.of(context).maybePop(),
@@ -841,7 +985,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
             AnimatedPositioned(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              top: (_controlsVisible ? 92 : 16) + topInset,
+              top: _headerOpen ? headerTop + 92 : islandBottom + 18,
               bottom: _controlsVisible ? 210 : 24,
               right: 0,
               child: Selector<PdfViewerProvider, bool>(
@@ -1043,6 +1187,198 @@ class _Chrome extends StatelessWidget {
             curve: visible ? Expressive.enter : Expressive.exit,
             opacity: visible ? 1 : 0,
             child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Island
+// -----------------------------------------------------------------------------
+
+/// The collapsed reader control: a pure-black capsule that sits over the camera
+/// punch hole, so the lens disappears into it the way a Dynamic Island does.
+///
+/// Left of the camera is the page readout and a hairline progress bar, right of
+/// it is play/pause. Nothing is painted over the lens itself. Tapping opens the
+/// header beneath; dragging sideways aligns the capsule with an off-centre
+/// camera; a long press puts the alignment back to the cutout.
+class _ReaderIsland extends StatelessWidget {
+  const _ReaderIsland({
+    required this.currentPage,
+    required this.pageCount,
+    required this.progress,
+    required this.headerOpen,
+    required this.onTap,
+    required this.onResetAlignment,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+  });
+
+  final ValueListenable<int> currentPage;
+  final int pageCount;
+  final ValueListenable<double> progress;
+  final bool headerOpen;
+  final VoidCallback onTap;
+  final VoidCallback onResetAlignment;
+  final GestureDragUpdateCallback onDragUpdate;
+  final GestureDragEndCallback onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Semantics(
+      button: true,
+      label: 'Reader controls',
+      hint: 'Tap to open the header, drag sideways to align, hold to reset',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: onResetAlignment,
+        onHorizontalDragUpdate: onDragUpdate,
+        onHorizontalDragEnd: onDragEnd,
+        child: AnimatedContainer(
+          duration: Expressive.settleDuration,
+          curve: Expressive.settle,
+          decoration: ShapeDecoration(
+            // Deliberately pure black, unlike the palette: the only way the
+            // camera hole can vanish into the shape.
+            color: const Color(0xFF000000),
+            shape: const StadiumBorder(),
+            shadows: <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withValues(alpha: headerOpen ? 0.46 : 0.3),
+                blurRadius: headerOpen ? 26 : 16,
+                offset: const Offset(0, 7),
+                spreadRadius: -4,
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  // Equal flex on both sides keeps the camera gap exactly in
+                  // the middle of the capsule.
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: currentPage,
+                            builder: (context, page, _) => Text(
+                              '$page / $pageCount',
+                              maxLines: 1,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        _IslandProgress(progress: progress),
+                      ],
+                    ),
+                  ),
+                  // Nothing is drawn here: this is where the lens sits.
+                  const SizedBox(width: 34),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Selector<PdfViewerProvider, bool>(
+                        selector: (_, provider) => provider.isRunning,
+                        builder: (context, running, _) {
+                          return _IslandPlayButton(
+                            running: running,
+                            onTap: () {
+                              Haptics.toggle();
+                              context.read<PdfViewerProvider>().toggle();
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IslandProgress extends StatelessWidget {
+  const _IslandProgress({required this.progress});
+
+  final ValueListenable<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.watch<PaletteController>().palette.amber;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: SizedBox(
+        height: 3,
+        child: ValueListenableBuilder<double>(
+          valueListenable: progress,
+          builder: (context, value, _) => LinearProgressIndicator(
+            value: value.clamp(0.0, 1.0),
+            backgroundColor: Colors.white.withValues(alpha: 0.16),
+            valueColor: AlwaysStoppedAnimation<Color>(accent),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IslandPlayButton extends StatelessWidget {
+  const _IslandPlayButton({required this.running, required this.onTap});
+
+  final bool running;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.watch<PaletteController>().palette.amber;
+
+    return PressableScale(
+      enabled: true,
+      onTap: onTap,
+      pressedScale: 0.88,
+      semanticLabel: running ? 'Pause auto-scroll' : 'Start auto-scroll',
+      child: SizedBox(
+        width: 32,
+        height: 32,
+        child: AnimatedSwitcher(
+          duration: Expressive.settleDuration,
+          switchInCurve: Expressive.enter,
+          switchOutCurve: Expressive.exit,
+          transitionBuilder: (child, animation) => ScaleTransition(
+            scale: animation,
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: Icon(
+            running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            key: ValueKey<bool>(running),
+            size: 24,
+            color: accent,
           ),
         ),
       ),
