@@ -46,13 +46,17 @@ abstract final class AppUpdateService {
   /// Disabled under `flutter test`, where real network calls must not happen.
   static bool enabled = !Platform.environment.containsKey('FLUTTER_TEST');
 
+  /// Read the installed app version from the native package manager.
+  /// Falls back to [fallbackVersion] only when the channel is truly unavailable.
   static Future<String> currentVersion() async {
     try {
       final version = await _channel.invokeMethod<String>('getAppVersion');
-      if (version != null && version.trim().isNotEmpty) return version.trim();
+      if (version != null && version.isNotEmpty) return version.trim();
     } catch (_) {
-      // Fall through to the bundled constant.
+      // MethodChannel failed — use the bundled fallback so the update check
+      /// still works offline (it will flag an update if a newer release exists).
     }
+    // If we got a valid string, return it; otherwise fall back.
     return fallbackVersion;
   }
 
