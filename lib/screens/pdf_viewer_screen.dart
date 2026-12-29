@@ -94,6 +94,15 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
   List<double> _pageHeights = const <double>[];
   List<double> _pageTops = const <double>[];
 
+  // Rotation / window-size changes: page heights scale with the available
+  // width, so keeping the raw pixel offset after a re-layout lands on a
+  // different page. Remember the page and the point inside it at the top of
+  // the viewport, then put that same point back under the top edge.
+  double? _lastBaseWidth;
+  ({int page, double fraction})? _layoutAnchor;
+  double? _pendingAnchorOffset;
+  bool _anchorJumpScheduled = false;
+
   @override
   void initState() {
     super.initState();
@@ -541,6 +550,75 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     _contentExtent = aspects.isEmpty ? 0 : y + 150;
   }
 
+  /// Records which page (and how far into it) sits at the top of the viewport,
+  /// before the layout is recomputed for a new screen width.
+  /// `page` is -1 when pinned to the very top and -2 when pinned to the very
+  /// bottom, so those positions survive a rotation as-is.
+  void _captureLayoutAnchor() {
+    if (!_scrollController.hasClients || _pageHeights.isEmpty) {
+      _layoutAnchor = null;
+      return;
+    }
+    final position = _scrollController.position;
+    final pixels = position.pixels;
+    final max = position.maxScrollExtent;
+    if (max <= 0) {
+      _layoutAnchor = null;
+      return;
+    }
+    if (pixels <= 0.5) {
+      _layoutAnchor = (page: -1, fraction: 0);
+      return;
+    }
+    if (pixels >= max - 0.5) {
+      _layoutAnchor = (page: -2, fraction: 0);
+      return;
+    }
+    final page = _pageAt(pixels);
+    final top = _pageTops[page];
+    final fraction = ((pixels - top) / _pageHeights[page]).clamp(0.0, 1.0);
+    _layoutAnchor = (page: page, fraction: fraction);
+  }
+
+  /// Puts the captured anchor back at the top of the viewport using the new
+  /// page geometry. The jump happens after the frame so the list already has
+  /// its new content dimensions.
+  void _restoreLayoutAnchor() {
+    final anchor = _layoutAnchor;
+    _layoutAnchor = null;
+    if (anchor == null || _pageHeights.isEmpty) return;
+
+    double target;
+    if (anchor.page == -1) {
+      target = 0;
+    } else if (anchor.page == -2 || anchor.page >= _pageTops.length) {
+      target = double.infinity;
+    } else {
+      target =
+          _pageTops[anchor.page] + anchor.fraction * _pageHeights[anchor.page];
+    }
+    _pendingAnchorOffset = target;
+    if (_anchorJumpScheduled) return;
+    _anchorJumpScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _anchorJumpScheduled = false;
+      final pending = _pendingAnchorOffset;
+      _pendingAnchorOffset = null;
+      if (!mounted || pending == null || !_scrollController.hasClients) {
+        return;
+      }
+      final position = _scrollController.position;
+      final max = position.maxScrollExtent;
+      final target = pending == double.infinity ? max : pending.clamp(0.0, max);
+      if ((position.pixels - target).abs() > 0.5) {
+        // A layout change is not a real scroll: keep auto-scroll's clock and
+        // the saved resume fraction from treating the correction as progress.
+        _lastTick = null;
+        position.jumpTo(target);
+      }
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // File picking
   // ---------------------------------------------------------------------------
@@ -910,9 +988,17 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       builder: (context, constraints) {
         _viewportSize = constraints.biggest;
         final baseWidth = constraints.maxWidth - _horizontalPadding * 2;
+        // A change in available width (rotation, split screen, resizable
+        // window) rescales every page, so preserve the document point at the
+        // top of the viewport instead of the raw pixel offset.
+        final widthChanged =
+            _lastBaseWidth != null && (_lastBaseWidth! - baseWidth).abs() > 0.5;
+        if (widthChanged) _captureLayoutAnchor();
+        _lastBaseWidth = baseWidth;
         _baseWidth = baseWidth;
         final pageWidth = baseWidth * _zoom;
         _ensureLayout(pageWidth);
+        if (widthChanged) _restoreLayoutAnchor();
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           controller: _hScrollController,
