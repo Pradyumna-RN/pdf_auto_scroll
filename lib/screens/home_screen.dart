@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/pdf_viewer_provider.dart';
+import '../services/app_update_service.dart';
 import '../services/haptics.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
 import '../widgets/palette_sheet.dart';
 import '../widgets/pressable_scale.dart';
+import '../widgets/update_prompt.dart';
 import 'pdf_viewer_screen.dart';
 
 /// Landing screen: recent document, open action and reading controls.
@@ -22,6 +24,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final PdfViewerProvider _provider;
   int _seenExternalRevision = 0;
   bool _picking = false;
+  AppUpdate? _update;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -32,12 +36,70 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _handleProviderChanged(),
     );
+    _autoCheckForUpdate();
   }
 
   @override
   void dispose() {
     _provider.removeListener(_handleProviderChanged);
     super.dispose();
+  }
+
+  Future<void> _autoCheckForUpdate() async {
+    if (!AppUpdateService.enabled) return;
+    // Let the first frame settle before touching the network.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (!mounted) return;
+    await _checkForUpdate();
+  }
+
+  Future<void> _checkForUpdate({bool manual = false}) async {
+    if (_checkingUpdate) return;
+    if (manual) Haptics.tap();
+    setState(() => _checkingUpdate = true);
+    try {
+      final update = await AppUpdateService.check();
+      if (!mounted) return;
+      setState(() {
+        _checkingUpdate = false;
+        _update = update;
+      });
+      if (!manual) return;
+      if (update != null) {
+        await _showUpdateSheet();
+      } else {
+        final current = await AppUpdateService.currentVersion();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Autoscroll is up to date (v$current)')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      if (manual) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not reach GitHub. Check your connection and try again.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showUpdateSheet() async {
+    final update = _update;
+    if (update == null) return;
+    final current = await AppUpdateService.currentVersion();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => UpdateSheet(update: update, currentVersion: current),
+    );
   }
 
   void _handleProviderChanged() {
@@ -132,7 +194,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       behavior: HitTestBehavior.opaque,
                       onDoubleTap: () {
                         Haptics.tap();
-                        showPaletteSheet(context);
+                        showPaletteSheet(
+                          context,
+                          onCheckForUpdates: () =>
+                              _checkForUpdate(manual: true),
+                        );
                       },
                       child: Container(
                         width: 48,
@@ -193,6 +259,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+                if (_update != null) ...[
+                  const SizedBox(height: 14),
+                  UpdateBanner(
+                    update: _update!,
+                    onTap: _showUpdateSheet,
+                    onDismiss: () => setState(() => _update = null),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 Selector<PdfViewerProvider, ({String? path, String name})>(
                   selector: (_, provider) => (

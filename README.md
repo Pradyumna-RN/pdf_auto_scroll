@@ -40,6 +40,19 @@ for opening PDFs from any file manager, browser or download.
 - Three-color palette (Surface / Panels / Accent) is live-editable: double-tap
   the home logo to open the hidden menu with a color wheel, presets and hex
   fields. Everything, including the status bar, follows the Panels color.
+- Checks GitHub Releases for updates: when a newer release is published, the
+  home screen shows an "Update available" card that downloads the new APK and
+  hands it to Android's installer. You can also check manually from the
+  Customize colors menu.
+
+## Publishing an update
+
+1. Bump `version: X.Y.Z+N` in `pubspec.yaml` and build:
+   `flutter build apk --release`.
+2. Commit and push, then publish a GitHub release tagged `vX.Y.Z` with
+   `app-release.apk` attached to it.
+3. Apps on older versions will see the update card on their next launch and
+   can install it in one tap.
 
 ## Requirements
 

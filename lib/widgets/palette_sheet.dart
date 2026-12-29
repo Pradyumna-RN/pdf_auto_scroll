@@ -10,7 +10,10 @@ import '../theme/palette.dart';
 import 'pressable_scale.dart';
 
 /// Opens the hidden color customization menu (double-tap the home logo).
-Future<void> showPaletteSheet(BuildContext context) {
+Future<void> showPaletteSheet(
+  BuildContext context, {
+  VoidCallback? onCheckForUpdates,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -18,7 +21,7 @@ Future<void> showPaletteSheet(BuildContext context) {
     backgroundColor: Colors.transparent,
     builder: (_) => ChangeNotifierProvider.value(
       value: context.read<PaletteController>(),
-      child: const PaletteSheet(),
+      child: PaletteSheet(onCheckForUpdates: onCheckForUpdates),
     ),
   );
 }
@@ -34,7 +37,10 @@ const List<(String name, int surface, int panel, int accent)> _presets = [
 ];
 
 class PaletteSheet extends StatefulWidget {
-  const PaletteSheet({super.key});
+  const PaletteSheet({super.key, this.onCheckForUpdates});
+
+  /// Runs after the sheet closes, so the home screen can show update feedback.
+  final VoidCallback? onCheckForUpdates;
 
   @override
   State<PaletteSheet> createState() => _PaletteSheetState();
@@ -51,6 +57,14 @@ class _PaletteSheetState extends State<PaletteSheet> {
   };
   late PaletteSlot _slot;
   late HSVColor _hsv;
+
+  // Swipe-down to dismiss. The sheet is one tall scrollable, so the modal
+  // route never sees the drag; watch raw pointer movement instead and close
+  // once the content is already at the top and the user pulls down far enough.
+  final ScrollController _scrollController = ScrollController();
+  double _dragDown = 0;
+  double _lastPointerY = 0;
+  int? _dragPointer;
 
   @override
   void initState() {
@@ -69,10 +83,45 @@ class _PaletteSheetState extends State<PaletteSheet> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _surface.dispose();
     _panel.dispose();
     _accent.dispose();
     super.dispose();
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_dragPointer != null) return;
+    if (!_scrollController.hasClients || _scrollController.offset > 0.5) {
+      _dragPointer = null;
+      _dragDown = 0;
+      return;
+    }
+    _dragPointer = event.pointer;
+    _lastPointerY = event.position.dy;
+    _dragDown = 0;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _dragPointer) return;
+    if (!_scrollController.hasClients || _scrollController.offset > 0.5) {
+      _dragDown = 0;
+      return;
+    }
+    final delta = event.position.dy - _lastPointerY;
+    _lastPointerY = event.position.dy;
+    if (delta > 0) _dragDown += delta;
+  }
+
+  void _handlePointerEnd(PointerEvent event) {
+    if (event.pointer != _dragPointer) return;
+    _dragPointer = null;
+    final dragged = _dragDown;
+    _dragDown = 0;
+    if (dragged > 84 && mounted) {
+      Haptics.selection();
+      Navigator.of(context).maybePop();
+    }
   }
 
   void _onChanged(PaletteSlot slot, String value) {
@@ -387,243 +436,272 @@ class _PaletteSheetState extends State<PaletteSheet> {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
     );
 
-    return Container(
-      decoration: ShapeDecoration(
-        shape: shape,
-        // Same tonal wash as the reader's floating panels: lit from the top,
-        // settling into the container color.
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            colorScheme.surfaceContainerLow,
-            Color.lerp(
+    return Listener(
+      onPointerDown: _handlePointerDown,
+      onPointerMove: _handlePointerMove,
+      onPointerUp: _handlePointerEnd,
+      onPointerCancel: _handlePointerEnd,
+      child: Container(
+        decoration: ShapeDecoration(
+          shape: shape,
+          // Same tonal wash as the reader's floating panels: lit from the top,
+          // settling into the container color.
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
               colorScheme.surfaceContainerLow,
-              colorScheme.surfaceContainerHigh,
-              0.7,
-            )!,
+              Color.lerp(
+                colorScheme.surfaceContainerLow,
+                colorScheme.surfaceContainerHigh,
+                0.7,
+              )!,
+            ],
+          ),
+          shadows: [
+            BoxShadow(
+              color: palette.navy.withValues(alpha: isDark ? 0.6 : 0.22),
+              blurRadius: 40,
+              offset: const Offset(0, -10),
+              spreadRadius: -12,
+            ),
           ],
         ),
-        shadows: [
-          BoxShadow(
-            color: palette.navy.withValues(alpha: isDark ? 0.6 : 0.22),
-            blurRadius: 40,
-            offset: const Offset(0, -10),
-            spreadRadius: -12,
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              22,
-              12,
-              22,
-              20 + MediaQuery.viewInsetsOf(context).bottom,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: colorScheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(3),
+        child: Material(
+          color: Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                22,
+                12,
+                22,
+                20 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: colorScheme.outlineVariant,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: ShapeDecoration(
-                          shape: Expressive.shape(17),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color.lerp(
-                                palette.amber,
-                                const Color(0xFFFFFFFF),
-                                0.16,
-                              )!,
-                              Color.lerp(palette.amber, palette.navy, 0.14)!,
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: ShapeDecoration(
+                            shape: Expressive.shape(17),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color.lerp(
+                                  palette.amber,
+                                  const Color(0xFFFFFFFF),
+                                  0.16,
+                                )!,
+                                Color.lerp(palette.amber, palette.navy, 0.14)!,
+                              ],
+                            ),
+                            shadows: Expressive.shadow(
+                              palette.amber,
+                              alpha: 0.34,
+                              blur: 16,
+                              y: 7,
+                              spread: -4,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.palette_rounded,
+                            color: palette.navy,
+                            size: 26,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Customize colors',
+                                style: textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Tap a swatch, then pick a hue.',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                             ],
                           ),
-                          shadows: Expressive.shadow(
-                            palette.amber,
-                            alpha: 0.34,
-                            blur: 16,
-                            y: 7,
-                            spread: -4,
+                        ),
+                        const SizedBox(width: 8),
+                        Material(
+                          color: colorScheme.surfaceContainerHighest,
+                          shape: Expressive.shape(16),
+                          clipBehavior: Clip.antiAlias,
+                          child: IconButton(
+                            onPressed: () {
+                              Haptics.tap();
+                              _reset();
+                            },
+                            tooltip: 'Reset to defaults',
+                            icon: const Icon(Icons.restart_alt_rounded),
                           ),
                         ),
-                        child: Icon(
-                          Icons.palette_rounded,
-                          color: palette.navy,
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Customize colors',
-                              style: textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Tap a swatch, then pick a hue.',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: colorScheme.surfaceContainerHighest,
-                        shape: Expressive.shape(16),
-                        clipBehavior: Clip.antiAlias,
-                        child: IconButton(
-                          onPressed: () {
-                            Haptics.tap();
-                            _reset();
-                          },
-                          tooltip: 'Reset to defaults',
-                          icon: const Icon(Icons.restart_alt_rounded),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  _sectionLabel('COLORS'),
-                  // Slot selector: tap a big swatch to edit it with the wheel.
-                  Row(
-                    children: [
-                      _swatch(
-                        background: palette.tan,
-                        foreground: palette.navy,
-                        label: 'Surface',
-                        slot: PaletteSlot.tan,
-                      ),
-                      const SizedBox(width: 8),
-                      _swatch(
-                        background: palette.navy,
-                        foreground: palette.tan,
-                        label: 'Panels',
-                        slot: PaletteSlot.navy,
-                      ),
-                      const SizedBox(width: 8),
-                      _swatch(
-                        background: palette.amber,
-                        foreground: palette.navy,
-                        label: 'Accent',
-                        slot: PaletteSlot.amber,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Center(
-                    child: _ColorWheel(hsv: _hsv, onChanged: _applyWheel),
-                  ),
-                  Row(
-                    children: [
-                      const SizedBox(width: 2),
-                      Text(
-                        'Brightness',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          value: _hsv.value,
-                          onChanged: _applyHsvValue,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  _sectionLabel('PRESETS'),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    clipBehavior: Clip.none,
-                    child: Row(
-                      children: [
-                        for (final preset in _presets) _presetTile(preset),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  _sectionLabel('HEX VALUES'),
-                  _field(
-                    label: 'Surface',
-                    controller: _surface,
-                    slot: PaletteSlot.tan,
-                  ),
-                  _field(
-                    label: 'Panels',
-                    controller: _panel,
-                    slot: PaletteSlot.navy,
-                  ),
-                  _field(
-                    label: 'Accent',
-                    controller: _accent,
-                    slot: PaletteSlot.amber,
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'Applies instantly and is saved for next launch.',
-                    textAlign: TextAlign.center,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                    const SizedBox(height: 22),
+                    _sectionLabel('COLORS'),
+                    // Slot selector: tap a big swatch to edit it with the wheel.
+                    Row(
+                      children: [
+                        _swatch(
+                          background: palette.tan,
+                          foreground: palette.navy,
+                          label: 'Surface',
+                          slot: PaletteSlot.tan,
+                        ),
+                        const SizedBox(width: 8),
+                        _swatch(
+                          background: palette.navy,
+                          foreground: palette.tan,
+                          label: 'Panels',
+                          slot: PaletteSlot.navy,
+                        ),
+                        const SizedBox(width: 8),
+                        _swatch(
+                          background: palette.amber,
+                          foreground: palette.navy,
+                          label: 'Accent',
+                          slot: PaletteSlot.amber,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(
-                        Expressive.radiusSmall,
-                      ),
-                      boxShadow: Expressive.shadow(
-                        palette.amber,
-                        alpha: 0.36,
-                        blur: 22,
-                        y: 10,
-                        spread: -6,
+                    const SizedBox(height: 18),
+                    Center(
+                      child: _ColorWheel(hsv: _hsv, onChanged: _applyWheel),
+                    ),
+                    Row(
+                      children: [
+                        const SizedBox(width: 2),
+                        Text(
+                          'Brightness',
+                          style: textTheme.labelMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: _hsv.value,
+                            onChanged: _applyHsvValue,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    _sectionLabel('PRESETS'),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      clipBehavior: Clip.none,
+                      child: Row(
+                        children: [
+                          for (final preset in _presets) _presetTile(preset),
+                        ],
                       ),
                     ),
-                    child: SizedBox(
-                      height: 58,
-                      child: FilledButton(
-                        onPressed: () {
-                          Haptics.tap();
-                          Navigator.of(context).pop();
-                        },
-                        child: const Text('Done'),
+                    const SizedBox(height: 20),
+                    _sectionLabel('HEX VALUES'),
+                    _field(
+                      label: 'Surface',
+                      controller: _surface,
+                      slot: PaletteSlot.tan,
+                    ),
+                    _field(
+                      label: 'Panels',
+                      controller: _panel,
+                      slot: PaletteSlot.navy,
+                    ),
+                    _field(
+                      label: 'Accent',
+                      controller: _accent,
+                      slot: PaletteSlot.amber,
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Applies instantly and is saved for next launch.',
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    if (widget.onCheckForUpdates != null) ...[
+                      SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Haptics.tap();
+                            final check = widget.onCheckForUpdates;
+                            Navigator.of(context).pop();
+                            check?.call();
+                          },
+                          icon: const Icon(
+                            Icons.system_update_rounded,
+                            size: 20,
+                          ),
+                          label: const Text(
+                            'Check for updates',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(
+                          Expressive.radiusSmall,
+                        ),
+                        boxShadow: Expressive.shadow(
+                          palette.amber,
+                          alpha: 0.36,
+                          blur: 22,
+                          y: 10,
+                          spread: -6,
+                        ),
+                      ),
+                      child: SizedBox(
+                        height: 58,
+                        child: FilledButton(
+                          onPressed: () {
+                            Haptics.tap();
+                            Navigator.of(context).pop();
+                          },
+                          child: const Text('Done'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
