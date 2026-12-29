@@ -189,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     // Nudged right a touch so the tile reads as aligned.
                     const SizedBox(width: 6),
-                    // Double-tap the logo to open the hidden palette menu.
+                    // Double-tap "Autoscroll" text to open the hidden palette menu.
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onDoubleTap: () {
@@ -200,63 +200,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               _checkForUpdate(manual: true),
                         );
                       },
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: ShapeDecoration(
-                          shape: Expressive.shape(16),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color.lerp(
-                                palette.amber,
-                                const Color(0xFFFFFFFF),
-                                0.14,
-                              )!,
-                              Color.lerp(palette.amber, palette.navy, 0.14)!,
-                            ],
-                          ),
-                          shadows: Expressive.shadow(
-                            palette.amber,
-                            alpha: 0.38,
-                            blur: 16,
-                            y: 7,
-                            spread: -4,
-                          ),
-                        ),
-                        child: Icon(
-                          Icons.auto_stories_rounded,
-                          color: palette.navy,
-                          size: 26,
+                      child: Text(
+                        'Autoscroll',
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.7,
+                          fontSize: 21,
                         ),
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Autoscroll',
-                            style: textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.7,
-                              fontSize: 21,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'HANDS-FREE READING',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.6,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
                 if (_update != null) ...[
