@@ -6,12 +6,47 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:auto_scroll/providers/pdf_viewer_provider.dart';
 import 'package:auto_scroll/theme/palette.dart';
+import 'package:auto_scroll/widgets/fast_forward_button.dart';
 import 'package:auto_scroll/widgets/fast_forward_sheet.dart';
 import 'package:auto_scroll/widgets/pressable_scale.dart';
 
 class _DocumentProvider extends PdfViewerProvider {
   @override
   bool get hasDocument => true;
+}
+
+Widget _fastForwardButtonHost(
+  _DocumentProvider provider,
+  PaletteController palette, {
+  required VoidCallback onDoubleTap,
+}) {
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<PdfViewerProvider>.value(value: provider),
+      ChangeNotifierProvider<PaletteController>.value(value: palette),
+    ],
+    child: MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Consumer<PdfViewerProvider>(
+            builder: (context, current, _) => FastForwardButton(
+              enabled: true,
+              active: current.isFastForwarding,
+              semanticLabel: 'Fast-forward',
+              onPressStart: () => current.setFastForwardHeld(true),
+              onHoldEnd: () => current.setFastForwardHeld(false),
+              onTapCommitted: () => current.toggleFastForward(),
+              onDoubleTap: () {
+                // Undo the first quick tap's toggle, mirroring the reader.
+                current.toggleFastForward();
+                onDoubleTap();
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 void main() {
@@ -53,6 +88,42 @@ void main() {
     expect(provider.secondsPerPage, 60.0);
     provider.dispose();
   });
+
+  test(
+    'holding fast-forward is momentary and release restores state',
+    () async {
+      final provider = _DocumentProvider();
+
+      provider.setFastForwardHeld(true);
+      expect(provider.isFastForwarding, isTrue);
+      expect(provider.isFastForwardLatched, isFalse);
+      expect(provider.speed, 4.0);
+      expect(provider.secondsPerPage, 15.0);
+
+      provider.setFastForwardHeld(false);
+      expect(provider.isFastForwarding, isFalse);
+      expect(provider.speed, 1.0);
+
+      // Holding while fast-forward is already latched keeps it latched after
+      // release.
+      await provider.setFastForwardSpeed(6);
+      expect(provider.isFastForwardLatched, isTrue);
+      provider.setFastForwardHeld(true);
+      expect(provider.speed, 6.0);
+      provider.setFastForwardHeld(false);
+      expect(provider.isFastForwarding, isTrue);
+      expect(provider.isFastForwardLatched, isTrue);
+      expect(provider.speed, 6.0);
+
+      // Turning the latch off clears a held preview too.
+      provider.setFastForwardHeld(true);
+      provider.toggleFastForward();
+      expect(provider.isFastForwarding, isFalse);
+      expect(provider.isFastForwardLatched, isFalse);
+      expect(provider.speed, 1.0);
+      provider.dispose();
+    },
+  );
 
   test(
     'choosing a fast-forward speed engages it and nudges adjust it',
@@ -163,6 +234,114 @@ void main() {
     expect(picked, 7.0);
     expect(find.text('Fast-forward'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('holding the fast-forward button boosts only while held', (
+    WidgetTester tester,
+  ) async {
+    final provider = _DocumentProvider();
+    final palette = PaletteController();
+    await tester.pumpWidget(
+      _fastForwardButtonHost(provider, palette, onDoubleTap: () {}),
+    );
+
+    final center = tester.getCenter(find.byType(FastForwardButton));
+    final gesture = await tester.startGesture(center);
+    await tester.pump();
+
+    // Engages immediately on touch down, before the hold threshold.
+    expect(provider.isFastForwarding, isTrue);
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.speed, 4.0);
+
+    await tester.pump(const Duration(milliseconds: 320));
+    await gesture.up();
+    await tester.pump();
+
+    // Releasing a held press returns to normal speed without latching.
+    expect(provider.isFastForwarding, isFalse);
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.speed, 1.0);
+
+    // A hold on an already-latched state keeps it latched after release.
+    await provider.setFastForwardSpeed(6);
+    await tester.pump();
+    final secondHold = await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(provider.speed, 6.0);
+    await secondHold.up();
+    await tester.pump();
+    expect(provider.isFastForwardLatched, isTrue);
+    expect(provider.speed, 6.0);
+
+    provider.dispose();
+    palette.dispose();
+  });
+
+  testWidgets('tapping latches fast-forward and tapping again turns it off', (
+    WidgetTester tester,
+  ) async {
+    final provider = _DocumentProvider();
+    final palette = PaletteController();
+    await tester.pumpWidget(
+      _fastForwardButtonHost(provider, palette, onDoubleTap: () {}),
+    );
+
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump();
+    expect(provider.isFastForwardLatched, isTrue);
+    expect(provider.isFastForwarding, isTrue);
+    expect(provider.speed, 4.0);
+
+    // Let the double-tap window expire before the next single tap.
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump();
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.isFastForwarding, isFalse);
+    expect(provider.speed, 1.0);
+
+    provider.dispose();
+    palette.dispose();
+  });
+
+  testWidgets('double-tapping requests the picker without changing state', (
+    WidgetTester tester,
+  ) async {
+    final provider = _DocumentProvider();
+    final palette = PaletteController();
+    var doubleTaps = 0;
+    await tester.pumpWidget(
+      _fastForwardButtonHost(
+        provider,
+        palette,
+        onDoubleTap: () => doubleTaps++,
+      ),
+    );
+
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump();
+    expect(doubleTaps, 1);
+    expect(provider.isFastForwarding, isFalse);
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.speed, 1.0);
+
+    // When fast-forward was already latched on, double-tapping leaves it on.
+    await provider.setFastForwardSpeed(6);
+    await tester.pump();
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump();
+    expect(doubleTaps, 2);
+    expect(provider.isFastForwardLatched, isTrue);
+    expect(provider.isFastForwarding, isTrue);
+    expect(provider.speed, 6.0);
+
+    provider.dispose();
+    palette.dispose();
   });
 
   testWidgets('PressableScale distinguishes single and double taps', (

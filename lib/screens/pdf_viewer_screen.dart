@@ -15,6 +15,7 @@ import '../services/haptics.dart';
 import '../services/pdf_search_service.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
+import '../widgets/fast_forward_button.dart';
 import '../widgets/fast_forward_sheet.dart';
 import '../widgets/pressable_scale.dart';
 
@@ -325,7 +326,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
 
   Future<void> _openFastForwardSettings() async {
     if (!_provider.hasDocument || _provider.isLoading) return;
-    Haptics.tap();
     final selected = await showFastForwardSheet(
       context,
       selectedSpeed: _provider.fastForwardSpeed,
@@ -1388,6 +1388,29 @@ class _BottomControls extends StatelessWidget {
           provider.nudgeSpeed(delta);
         }
 
+        void startFastForwardHold() {
+          if (!enabled) return;
+          Haptics.tap();
+          provider.setFastForwardHeld(true);
+        }
+
+        void endFastForwardHold() {
+          provider.setFastForwardHeld(false);
+        }
+
+        void commitFastForwardTap() {
+          if (!enabled) return;
+          provider.toggleFastForward();
+        }
+
+        void openFastForwardSettings() {
+          if (!enabled) return;
+          // The first quick tap of a double-tap toggled fast-forward; undo it
+          // so opening the speed picker leaves the current speed state alone.
+          provider.toggleFastForward();
+          onFastForwardSettings();
+        }
+
         return Padding(
           padding: const EdgeInsets.fromLTRB(15, 0, 15, 12),
           child: Container(
@@ -1469,26 +1492,18 @@ class _BottomControls extends StatelessWidget {
                           child: _PlusGlyph(color: palette.tan),
                         ),
                         const SizedBox(width: 6),
-                        _DockButton(
-                          semanticLabel: provider.isFastForwarding
-                              ? 'Turn off fast-forward'
+                        FastForwardButton(
+                          enabled: enabled,
+                          active: provider.isFastForwarding,
+                          semanticLabel: provider.isFastForwardLatched
+                              ? 'Turn off fast-forward at '
+                                    '${provider.fastForwardSpeedLabel}'
                               : 'Fast-forward at '
                                     '${provider.fastForwardSpeedLabel}',
-                          onTap: enabled
-                              ? () {
-                                  Haptics.toggle();
-                                  provider.toggleFastForward();
-                                }
-                              : null,
-                          onDoubleTap: enabled ? onFastForwardSettings : null,
-                          active: provider.isFastForwarding,
-                          child: Icon(
-                            Icons.fast_forward_rounded,
-                            size: 26,
-                            color: provider.isFastForwarding
-                                ? palette.navy
-                                : palette.tan,
-                          ),
+                          onPressStart: startFastForwardHold,
+                          onHoldEnd: endFastForwardHold,
+                          onTapCommitted: commitFastForwardTap,
+                          onDoubleTap: openFastForwardSettings,
                         ),
                       ],
                     ),
@@ -1603,14 +1618,10 @@ class _DockButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onTap,
     required this.child,
-    this.onDoubleTap,
-    this.active = false,
   });
 
   final String semanticLabel;
   final VoidCallback? onTap;
-  final VoidCallback? onDoubleTap;
-  final bool active;
   final Widget child;
 
   @override
@@ -1622,7 +1633,6 @@ class _DockButton extends StatelessWidget {
     return PressableScale(
       enabled: enabled,
       onTap: onTap,
-      onDoubleTap: onDoubleTap,
       pressedScale: 0.9,
       semanticLabel: semanticLabel,
       child: Container(
@@ -1631,11 +1641,7 @@ class _DockButton extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: active && enabled
-              ? palette.amber
-              : enabled
-              ? buttonBg
-              : buttonBg.withValues(alpha: 0.55),
+          color: enabled ? buttonBg : buttonBg.withValues(alpha: 0.55),
         ),
         child: Opacity(opacity: enabled ? 1 : 0.4, child: child),
       ),

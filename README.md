@@ -20,9 +20,10 @@ for opening PDFs from any file manager, browser or download.
 - Start / Pause control and a speed slider.
 - At the default `1.0×`, exactly one full page scrolls per minute.
   Range: `0.25×` (4 min/page) to `4.0×` (15 s/page).
-- Fast-forward button: tap to boost playback to `4×` by default and tap again
-  to return to your reading speed. Double-tap it to pick any boost from `1×`
-  to `10×`; the chosen speed is remembered.
+- Fast-forward button: hold it to boost playback to `4×` by default for as
+  long as you keep your finger down, releasing to return to your reading speed.
+  Tap to latch fast-forward on or off, and double-tap to pick any boost from
+  `1×` to `10×`; the chosen speed is remembered.
 - Search inside the PDF, Drive-style: tap the search icon to open a floating
   find bar at the top of the reader, and every match is highlighted in yellow
   with the active match in amber. Navigate matches with the up/down arrows or
