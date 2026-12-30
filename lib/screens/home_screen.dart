@@ -238,56 +238,46 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                 ),
                 const SizedBox(height: 24),
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: Expressive.shadow(
-                      palette.amber,
-                      alpha: 0.34,
-                      blur: 24,
-                      y: 10,
-                      spread: -6,
-                    ),
-                  ),
-                  child: SizedBox(
-                    height: 62,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: palette.amber,
-                        foregroundColor: palette.navy,
-                        disabledBackgroundColor: palette.amber.withValues(
-                          alpha: 0.5,
-                        ),
-                        disabledForegroundColor: palette.navy,
-                        shape: const StadiumBorder(),
-                        padding: EdgeInsets.zero,
-                        textStyle: textTheme.titleMedium?.copyWith(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
+                SizedBox(
+                  height: 62,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.amber,
+                      foregroundColor: palette.navy,
+                      disabledBackgroundColor: palette.amber.withValues(
+                        alpha: 0.5,
                       ),
-                      onPressed: _picking
-                          ? null
-                          : () {
-                              Haptics.tap();
-                              _pickAndOpen();
-                            },
-                      icon: _picking
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: palette.navy,
-                              ),
-                            )
-                          : Icon(
-                              Icons.folder_outlined,
-                              size: 24,
+                      disabledForegroundColor: palette.navy,
+                      elevation: 0,
+                      shadowColor: Colors.transparent,
+                      shape: const StadiumBorder(),
+                      padding: EdgeInsets.zero,
+                      textStyle: textTheme.titleMedium?.copyWith(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    onPressed: _picking
+                        ? null
+                        : () {
+                            Haptics.tap();
+                            _pickAndOpen();
+                          },
+                    icon: _picking
+                        ? SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
                               color: palette.navy,
                             ),
-                      label: Text(_picking ? 'Opening…' : 'Open PDF'),
-                    ),
+                          )
+                        : Icon(
+                            Icons.folder_outlined,
+                            size: 24,
+                            color: palette.navy,
+                          ),
+                    label: Text(_picking ? 'Opening…' : 'Open PDF'),
                   ),
                 ),
                 const SizedBox(height: 30),
@@ -451,13 +441,6 @@ class _RecentCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: palette.amber,
-                        boxShadow: Expressive.shadow(
-                          palette.amber,
-                          alpha: 0.32,
-                          blur: 20,
-                          y: 8,
-                          spread: -6,
-                        ),
                       ),
                       child: Icon(
                         hasDocument

@@ -9,7 +9,8 @@ import '../theme/expressive.dart';
 import '../theme/palette.dart';
 import 'pressable_scale.dart';
 
-/// Opens the hidden color customization menu (double-tap the home logo).
+/// Opens the hidden settings / color customization menu (double-tap the home
+/// logo).
 Future<void> showPaletteSheet(
   BuildContext context, {
   VoidCallback? onCheckForUpdates,
@@ -28,13 +29,65 @@ Future<void> showPaletteSheet(
 
 /// Ready-made trios users can apply with one tap.
 const List<(String name, int surface, int panel, int accent)> _presets = [
-  ('Amber Dusk', 0xE6D5B7, 0x1E223D, 0xFFA649),
-  ('Sunset', 0xF2E3D5, 0x2A1A33, 0xFF6B35),
-  ('Forest', 0xE8E7D6, 0x1F2E26, 0xE76F51),
-  ('Ocean', 0xE7ECF5, 0x12324A, 0x2EC4B6),
-  ('Berry', 0xF5E7EE, 0x331B2E, 0xF72585),
-  ('Slate', 0xECECE9, 0x212128, 0xF9844A),
+  ('Amber Dusk', 0xE6D5B7, 0x1F2240, 0xFFA649),
+  ('Sunset', 0xF3E3D4, 0x2B1B36, 0xFF6B35),
+  ('Forest', 0xE8E6D5, 0x1F2F28, 0xE66F51),
+  ('Ocean', 0xE8ECF5, 0x12324A, 0x2EC4B6),
+  ('Berry', 0xF4E6EE, 0x331B30, 0xF72585),
 ];
+
+/// Warm near-black colors derived from the three palette slots, so the sheet
+/// keeps its dark card look in both light and dark system themes.
+class _SheetColors {
+  const _SheetColors({
+    required this.sheet,
+    required this.card,
+    required this.rim,
+    required this.meta,
+    required this.button,
+    required this.track,
+    required this.fieldBg,
+    required this.fieldRim,
+    required this.handle,
+    required this.text,
+    required this.amber,
+    required this.navy,
+    required this.error,
+  });
+
+  factory _SheetColors.from(Palette palette, ColorScheme scheme) {
+    Color mix(double t) => Color.lerp(palette.navy, palette.tan, t)!;
+    return _SheetColors(
+      sheet: mix(0.05),
+      card: mix(0.065),
+      rim: mix(0.51),
+      meta: Color.lerp(palette.tan, palette.navy, 0.22)!,
+      button: mix(0.17),
+      track: mix(0.22),
+      fieldBg: mix(0.11),
+      fieldRim: mix(0.22),
+      handle: mix(0.30),
+      text: Color.lerp(palette.tan, Colors.white, 0.05)!,
+      amber: palette.amber,
+      navy: palette.navy,
+      error: scheme.error,
+    );
+  }
+
+  final Color sheet;
+  final Color card;
+  final Color rim;
+  final Color meta;
+  final Color button;
+  final Color track;
+  final Color fieldBg;
+  final Color fieldRim;
+  final Color handle;
+  final Color text;
+  final Color amber;
+  final Color navy;
+  final Color error;
+}
 
 class PaletteSheet extends StatefulWidget {
   const PaletteSheet({super.key, this.onCheckForUpdates});
@@ -176,7 +229,7 @@ class _PaletteSheetState extends State<PaletteSheet> {
     }
   }
 
-  Future<void> _applyPreset((String, int, int, int) preset) async {
+  void _applyPreset((String, int, int, int) preset) {
     final (_, surface, panel, accent) = preset;
     final controller = context.read<PaletteController>();
     controller.setColor(PaletteSlot.tan, Color(0xFF000000 | surface));
@@ -194,74 +247,6 @@ class _PaletteSheetState extends State<PaletteSheet> {
     });
   }
 
-  Widget _presetTile((String, int, int, int) preset) {
-    final (name, surface, panel, accent) = preset;
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: PressableScale(
-        pressedScale: 0.93,
-        semanticLabel: 'Apply $name palette',
-        onTap: () {
-          Haptics.selection();
-          _applyPreset(preset);
-        },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: ShapeDecoration(
-                shape: Expressive.shape(20),
-                shadows: Expressive.shadow(
-                  scheme.onSurface,
-                  alpha: 0.14,
-                  blur: 14,
-                  y: 6,
-                  spread: -6,
-                ),
-              ),
-              child: ClipPath(
-                clipper: ShapeBorderClipper(shape: Expressive.shape(20)),
-                child: Column(
-                  children: [
-                    ColoredBox(
-                      color: Color(0xFF000000 | surface),
-                      child: const SizedBox(width: 68, height: 34),
-                    ),
-                    ColoredBox(
-                      color: Color(0xFF000000 | panel),
-                      child: const SizedBox(width: 68, height: 20),
-                    ),
-                    ColoredBox(
-                      color: Color(0xFF000000 | accent),
-                      child: const SizedBox(width: 68, height: 14),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 7),
-            SizedBox(
-              width: 68,
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _reset() async {
     final controller = context.read<PaletteController>();
     await controller.reset();
@@ -273,21 +258,22 @@ class _PaletteSheetState extends State<PaletteSheet> {
     });
   }
 
-  Widget _swatch({
-    required Color background,
-    required Color foreground,
-    required String label,
+  Widget _slotTab({
     required PaletteSlot slot,
+    required String label,
+    required Color fill,
+    required _SheetColors colors,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    final isActive = _slot == slot;
+    final selected = _slot == slot;
     final shape = Expressive.shape(
-      22,
-      side: BorderSide(
-        color: isActive ? scheme.primary : Colors.transparent,
-        width: 3,
-      ),
+      30,
+      side: selected
+          ? BorderSide(color: colors.amber, width: 2)
+          : BorderSide.none,
     );
+    final foreground = selected
+        ? colors.text
+        : (fill.computeLuminance() > 0.4 ? colors.navy : colors.text);
 
     return Expanded(
       child: PressableScale(
@@ -299,142 +285,218 @@ class _PaletteSheetState extends State<PaletteSheet> {
           _selectSlot(slot);
         },
         child: Container(
-          height: 80,
+          height: 64,
+          alignment: Alignment.center,
           decoration: ShapeDecoration(
-            color: background,
             shape: shape,
-            shadows: isActive
-                ? Expressive.shadow(
-                    background,
-                    alpha: 0.45,
-                    blur: 18,
-                    y: 8,
-                    spread: -6,
-                  )
-                : null,
+            color: selected ? colors.navy : fill,
           ),
-          padding: const EdgeInsets.all(12),
-          child: Stack(
-            children: [
-              Text(
-                'Aa',
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  height: 1,
-                ),
-              ),
-              if (isActive)
-                Align(
-                  alignment: Alignment.topRight,
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: foreground,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: 18,
-                      color: background,
-                    ),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.bottomLeft,
-                child: Text(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  Icon(Icons.check_rounded, size: 19, color: foreground),
+                  const SizedBox(width: 4),
+                ],
+                Text(
                   label,
                   style: TextStyle(
                     color: foreground,
-                    fontSize: 12,
+                    fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
+                    letterSpacing: -0.1,
+                    height: 1.0,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _field({
+  Widget _presetTile(
+    (String, int, int, int) preset, {
+    required _SheetColors colors,
+  }) {
+    final (name, surface, panel, accent) = preset;
+    final shape = Expressive.shape(20);
+
+    return Expanded(
+      child: PressableScale(
+        pressedScale: 0.94,
+        semanticLabel: 'Apply $name palette',
+        onTap: () {
+          Haptics.selection();
+          _applyPreset(preset);
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipPath(
+              clipper: ShapeBorderClipper(shape: shape),
+              child: SizedBox(
+                height: 52,
+                child: Column(
+                  children: [
+                    Expanded(
+                      flex: 26,
+                      child: ColoredBox(
+                        color: Color(0xFF000000 | surface),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 15,
+                      child: ColoredBox(
+                        color: Color(0xFF000000 | panel),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 11,
+                      child: ColoredBox(
+                        color: Color(0xFF000000 | accent),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 3),
+            SizedBox(
+              height: 15,
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.meta,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text, Color color) {
+    return Text(
+      text,
+      style: TextStyle(
+        color: color,
+        fontSize: 20,
+        fontWeight: FontWeight.w900,
+        letterSpacing: -0.2,
+        height: 1.0,
+      ),
+    );
+  }
+
+  Widget _hexField({
     required String label,
     required TextEditingController controller,
     required PaletteSlot slot,
+    required _SheetColors colors,
   }) {
     final error = _invalid[slot] == true;
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: TextField(
-        controller: controller,
-        keyboardType: TextInputType.visiblePassword,
-        maxLength: 7,
-        style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.6),
-        inputFormatters: [
-          TextInputFormatter.withFunction(
-            (oldValue, newValue) =>
-                newValue.copyWith(text: newValue.text.toUpperCase()),
+    final borderColor = error ? colors.error : colors.fieldRim;
+
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.meta,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+            ),
+          ),
+          const SizedBox(height: 3),
+          SizedBox(
+            height: 44,
+            child: TextField(
+              controller: controller,
+              keyboardType: TextInputType.visiblePassword,
+              maxLength: 7,
+              textCapitalization: TextCapitalization.characters,
+              style: TextStyle(
+                color: colors.text,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
+                height: 1.0,
+              ),
+              inputFormatters: [
+                TextInputFormatter.withFunction(
+                  (oldValue, newValue) =>
+                      newValue.copyWith(text: newValue.text.toUpperCase()),
+                ),
+              ],
+              onChanged: (value) => _onChanged(slot, value),
+              decoration: InputDecoration(
+                isDense: true,
+                counterText: '',
+                prefixText: '#',
+                prefixStyle: TextStyle(
+                  color: colors.text,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                  height: 1.0,
+                ),
+                filled: true,
+                fillColor: colors.fieldBg,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: error ? colors.error : colors.amber,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
-        textCapitalization: TextCapitalization.characters,
-        onChanged: (value) => _onChanged(slot, value),
-        decoration: InputDecoration(
-          labelText: label,
-          prefixText: '#',
-          counterText: '',
-          errorText: error ? 'Enter 6 hex digits (RRGGBB), e.g. FF4921' : null,
-          filled: true,
-          fillColor: scheme.surfaceContainerHigh,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 18,
-            vertical: 18,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide(color: scheme.outlineVariant),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide(color: scheme.outlineVariant),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide(color: scheme.primary, width: 2),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionLabel(String text) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1.1,
-        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
+    final colors = _SheetColors.from(palette, Theme.of(context).colorScheme);
+    final sheetShape = RoundedSuperellipseBorder(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(44)),
     );
+    final hasInvalid = _invalid.values.any((invalid) => invalid);
 
     return Listener(
       onPointerDown: _handlePointerDown,
@@ -443,11 +505,11 @@ class _PaletteSheetState extends State<PaletteSheet> {
       onPointerCancel: _handlePointerEnd,
       child: Container(
         decoration: ShapeDecoration(
-          shape: shape,
-          color: colorScheme.surfaceContainerLow,
+          shape: sheetShape,
+          color: colors.sheet,
           shadows: [
             BoxShadow(
-              color: palette.navy.withValues(alpha: isDark ? 0.6 : 0.22),
+              color: colors.navy.withValues(alpha: 0.55),
               blurRadius: 40,
               offset: const Offset(0, -10),
               spreadRadius: -12,
@@ -456,223 +518,269 @@ class _PaletteSheetState extends State<PaletteSheet> {
         ),
         child: Material(
           color: Colors.transparent,
-          shape: shape,
+          shape: sheetShape,
           clipBehavior: Clip.antiAlias,
           child: SafeArea(
             top: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                22,
-                12,
-                22,
-                20 + MediaQuery.viewInsetsOf(context).bottom,
-              ),
-              child: SingleChildScrollView(
-                controller: _scrollController,
+            minimum: const EdgeInsets.only(bottom: 12),
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              physics: const ClampingScrollPhysics(),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  10,
+                  20,
+                  MediaQuery.viewInsetsOf(context).bottom,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Center(
                       child: Container(
-                        width: 44,
+                        width: 40,
                         height: 5,
                         decoration: BoxDecoration(
-                          color: colorScheme.outlineVariant,
+                          color: colors.handle,
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: ShapeDecoration(
-                            shape: Expressive.shape(17),
-                            color: palette.amber,
-                            shadows: Expressive.shadow(
-                              palette.amber,
-                              alpha: 0.34,
-                              blur: 16,
-                              y: 7,
-                              spread: -4,
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.palette_rounded,
-                            color: palette.navy,
-                            size: 26,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Customize colors',
-                                style: textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.5,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Tap a swatch, then pick a hue.',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Material(
-                          color: colorScheme.surfaceContainerHighest,
-                          shape: Expressive.shape(16),
-                          clipBehavior: Clip.antiAlias,
-                          child: IconButton(
-                            onPressed: () {
-                              Haptics.tap();
-                              _reset();
-                            },
-                            tooltip: 'Reset to defaults',
-                            icon: const Icon(Icons.restart_alt_rounded),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    _sectionLabel('COLORS'),
-                    // Slot selector: tap a big swatch to edit it with the wheel.
-                    Row(
-                      children: [
-                        _swatch(
-                          background: palette.tan,
-                          foreground: palette.navy,
-                          label: 'Surface',
-                          slot: PaletteSlot.tan,
-                        ),
-                        const SizedBox(width: 8),
-                        _swatch(
-                          background: palette.navy,
-                          foreground: palette.tan,
-                          label: 'Panels',
-                          slot: PaletteSlot.navy,
-                        ),
-                        const SizedBox(width: 8),
-                        _swatch(
-                          background: palette.amber,
-                          foreground: palette.navy,
-                          label: 'Accent',
-                          slot: PaletteSlot.amber,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Center(
-                      child: _ColorWheel(hsv: _hsv, onChanged: _applyWheel),
-                    ),
-                    Row(
-                      children: [
-                        const SizedBox(width: 2),
-                        Text(
-                          'Brightness',
-                          style: textTheme.labelMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: _hsv.value,
-                            onChanged: _applyHsvValue,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    _sectionLabel('PRESETS'),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      clipBehavior: Clip.none,
+                    const SizedBox(height: 12),
+                    // Header: title + reset circle.
+                    SizedBox(
+                      height: 44,
                       child: Row(
                         children: [
-                          for (final preset in _presets) _presetTile(preset),
+                          Expanded(
+                            child: Text(
+                              'Settings',
+                              style: TextStyle(
+                                color: colors.text,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.8,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                          Tooltip(
+                            message: 'Reset to defaults',
+                            child: PressableScale(
+                              pressedScale: 0.9,
+                              semanticLabel: 'Reset to defaults',
+                              onTap: () {
+                                Haptics.tap();
+                                _reset();
+                              },
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                decoration: ShapeDecoration(
+                                  shape: const CircleBorder(),
+                                  color: colors.button,
+                                ),
+                                child: Icon(
+                                  Icons.restart_alt_rounded,
+                                  size: 24,
+                                  color: colors.text,
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    _sectionLabel('HEX VALUES'),
-                    _field(
-                      label: 'Surface',
-                      controller: _surface,
-                      slot: PaletteSlot.tan,
-                    ),
-                    _field(
-                      label: 'Panels',
-                      controller: _panel,
-                      slot: PaletteSlot.navy,
-                    ),
-                    _field(
-                      label: 'Accent',
-                      controller: _accent,
-                      slot: PaletteSlot.amber,
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Applies instantly and is saved for next launch.',
-                      textAlign: TextAlign.center,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    if (widget.onCheckForUpdates != null) ...[
-                      SizedBox(
-                        height: 48,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Haptics.tap();
-                            final check = widget.onCheckForUpdates;
-                            Navigator.of(context).pop();
-                            check?.call();
-                          },
-                          icon: const Icon(
-                            Icons.system_update_rounded,
-                            size: 20,
-                          ),
-                          label: const Text(
-                            'Check for updates',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
+                    const SizedBox(height: 15),
+                    // Slot tabs: Surface / Panels / Accent.
+                    Row(
+                      children: [
+                        _slotTab(
+                          slot: PaletteSlot.tan,
+                          label: 'Surface',
+                          fill: palette.tan,
+                          colors: colors,
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
+                        const SizedBox(width: 8),
+                        _slotTab(
+                          slot: PaletteSlot.navy,
+                          label: 'Panels',
+                          fill: palette.navy,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 8),
+                        _slotTab(
+                          slot: PaletteSlot.amber,
+                          label: 'Accent',
+                          fill: palette.amber,
+                          colors: colors,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 15),
+                    // Wheel + brightness card.
                     Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(
-                          Expressive.radiusSmall,
+                      height: 246,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 20, 14),
+                      decoration: ShapeDecoration(
+                        shape: Expressive.shape(
+                          32,
+                          side: BorderSide(color: colors.rim, width: 1.5),
                         ),
-                        boxShadow: Expressive.shadow(
-                          palette.amber,
-                          alpha: 0.36,
-                          blur: 22,
-                          y: 10,
-                          spread: -6,
+                        color: colors.card,
+                      ),
+                      child: Column(
+                        children: [
+                          Center(
+                            child: _ColorWheel(
+                              hsv: _hsv,
+                              onChanged: _applyWheel,
+                            ),
+                          ),
+                          const Spacer(),
+                          SizedBox(
+                            height: 24,
+                            child: Row(
+                              children: [
+                                Text(
+                                  'Brightness',
+                                  style: TextStyle(
+                                    color: colors.meta,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.0,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _BrightnessSlider(
+                                    value: _hsv.value,
+                                    onChanged: _applyHsvValue,
+                                    trackColor: colors.track,
+                                    thumbColor: colors.amber,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 19),
+                    // Presets.
+                    _sectionTitle('Presets', colors.text),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        for (var i = 0; i < _presets.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 5),
+                          _presetTile(_presets[i], colors: colors),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    // Hex fields.
+                    _sectionTitle('Hex values', colors.text),
+                    const SizedBox(height: 6),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _hexField(
+                          label: 'Surface',
+                          controller: _surface,
+                          slot: PaletteSlot.tan,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 9),
+                        _hexField(
+                          label: 'Panels',
+                          controller: _panel,
+                          slot: PaletteSlot.navy,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 9),
+                        _hexField(
+                          label: 'Accent',
+                          controller: _accent,
+                          slot: PaletteSlot.amber,
+                          colors: colors,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    SizedBox(
+                      height: 16,
+                      child: hasInvalid
+                          ? Text(
+                              'Enter 6 hex digits (RRGGBB), e.g. FF4921',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.error,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                              ),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(height: 20),
+                    if (widget.onCheckForUpdates != null) ...[
+                      PressableScale(
+                        pressedScale: 0.97,
+                        semanticLabel: 'Check for updates',
+                        onTap: () {
+                          Haptics.tap();
+                          final check = widget.onCheckForUpdates;
+                          Navigator.of(context).pop();
+                          check?.call();
+                        },
+                        child: Container(
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                            shape: Expressive.shape(
+                              22,
+                              side: BorderSide(color: colors.rim, width: 1.5),
+                            ),
+                            color: Colors.transparent,
+                          ),
+                          child: Text(
+                            'Check for updates',
+                            style: TextStyle(
+                              color: colors.text,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              height: 1.0,
+                            ),
+                          ),
                         ),
                       ),
-                      child: SizedBox(
-                        height: 58,
-                        child: FilledButton(
-                          onPressed: () {
-                            Haptics.tap();
-                            Navigator.of(context).pop();
-                          },
-                          child: const Text('Done'),
+                      const SizedBox(height: 13),
+                    ],
+                    PressableScale(
+                      pressedScale: 0.97,
+                      semanticLabel: 'Done',
+                      onTap: () {
+                        Haptics.tap();
+                        Navigator.of(context).pop();
+                      },
+                      child: Container(
+                        height: 60,
+                        alignment: Alignment.center,
+                        decoration: ShapeDecoration(
+                          shape: Expressive.shape(30),
+                          color: colors.amber,
+                        ),
+                        child: Text(
+                          'Done',
+                          style: TextStyle(
+                            color: colors.navy,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            height: 1.0,
+                          ),
                         ),
                       ),
                     ),
@@ -688,37 +796,41 @@ class _PaletteSheetState extends State<PaletteSheet> {
 }
 
 /// A self-contained HSV color wheel: hue on the outer ring, saturation inside
-/// it (white center, full-strength color edge), with a thumb at the current
-/// selection. Dragging anywhere updates the active slot instantly.
+/// it (white center, full-strength colour edge), with a ring thumb showing the
+/// active hue + colour and an inner thumb showing the saturation position.
 class _ColorWheel extends StatelessWidget {
   const _ColorWheel({required this.hsv, required this.onChanged});
 
   final HSVColor hsv;
   final ValueChanged<HSVColor> onChanged;
 
-  static const double _size = 182;
+  static const double _size = 180;
   static const double _ringThickness = 26;
+  static const double _gap = 2;
+  static const double _diskRadius = _size / 2 - _ringThickness - _gap;
 
   void _handlePosition(Offset local, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final dx = local.dx - center.dx;
     final dy = local.dy - center.dy;
     final distance = math.sqrt(dx * dx + dy * dy);
-    final diskRadius = (size.width / 2) - _ringThickness - 2;
 
     double hue = hsv.hue;
     double saturation = hsv.saturation;
 
-    if (distance > diskRadius + _ringThickness / 2) {
+    if (distance > _diskRadius + _gap / 2) {
       final angle =
           (math.atan2(dy, dx) + math.pi / 2 + 2 * math.pi) % (2 * math.pi);
       hue = angle / (2 * math.pi) * 360.0;
-      saturation = 1.0;
     } else {
-      saturation = (distance / diskRadius).clamp(0.0, 1.0);
+      saturation = (distance / _diskRadius).clamp(0.0, 1.0);
     }
 
-    onChanged(HSVColor.fromAHSV(1.0, hue, saturation, hsv.value));
+    // Touching the wheel while the colour is black (value 0, as in the default
+    // Panels slot) would otherwise leave the colour unchanged; lift value so
+    // the chosen hue/saturation becomes visible right away.
+    final value = hsv.value < 0.06 ? 1.0 : hsv.value;
+    onChanged(HSVColor.fromAHSV(1.0, hue, saturation, value));
   }
 
   @override
@@ -726,15 +838,15 @@ class _ColorWheel extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanDown: (d) =>
-          _handlePosition(d.localPosition, const Size(_size, _size)),
+          _handlePosition(d.localPosition, const Size.square(_size)),
       onPanStart: (d) =>
-          _handlePosition(d.localPosition, const Size(_size, _size)),
+          _handlePosition(d.localPosition, const Size.square(_size)),
       onPanUpdate: (d) =>
-          _handlePosition(d.localPosition, const Size(_size, _size)),
+          _handlePosition(d.localPosition, const Size.square(_size)),
       onTapDown: (d) =>
-          _handlePosition(d.localPosition, const Size(_size, _size)),
+          _handlePosition(d.localPosition, const Size.square(_size)),
       child: CustomPaint(
-        size: const Size(_size, _size),
+        size: const Size.square(_size),
         painter: _WheelPainter(hsv),
       ),
     );
@@ -751,9 +863,10 @@ class _WheelPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
     const ringThickness = _ColorWheel._ringThickness;
-    const steps = 180;
+    const diskRadius = _ColorWheel._diskRadius;
+    const steps = 360;
 
-    // Hue ring: 180 wedges, each a flat hue.
+    // Hue ring: flat hue wedges, red at the top moving clockwise.
     final ringRadius = radius - ringThickness / 2;
     final ringRect = Rect.fromCircle(center: center, radius: ringRadius);
     final ringPaint = Paint()
@@ -770,44 +883,161 @@ class _WheelPainter extends CustomPainter {
       canvas.drawArc(
         ringRect,
         start,
-        (2 * math.pi / steps) + 0.03,
+        (2 * math.pi / steps) + 0.04,
         false,
         ringPaint,
       );
     }
 
-    // Inner disk: saturation ramp for the current hue.
-    final diskRadius = radius - ringThickness - 2;
-    final diskCenter = center;
+    // Inner disk: saturation ramp for the current hue. The 2dp gap around it
+    // lets the card background act as a dark outline separating it from the
+    // ring.
     final diskPaint = Paint()
       ..shader = RadialGradient(
         colors: [
           Colors.white,
           HSVColor.fromAHSV(1.0, hsv.hue, 1.0, 1.0).toColor(),
         ],
-      ).createShader(Rect.fromCircle(center: diskCenter, radius: diskRadius));
-    canvas.drawCircle(diskCenter, diskRadius, diskPaint);
+      ).createShader(Rect.fromCircle(center: center, radius: diskRadius));
+    canvas.drawCircle(center, diskRadius, diskPaint);
 
-    // Thumb at the current selection.
     final angle = hsv.hue / 360.0 * 2 * math.pi - math.pi / 2;
-    final isOnRing = hsv.saturation >= 0.98;
-    final thumbRadius = isOnRing ? ringRadius : diskRadius * hsv.saturation;
-    final thumb =
-        Offset(math.cos(angle) * thumbRadius, math.sin(angle) * thumbRadius) +
-        center;
-    final thumbPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    canvas.drawCircle(thumb, 8, thumbPaint);
-    canvas.drawCircle(
-      thumb,
-      8,
-      Paint()..color = HSVColor.fromAHSV(1, hsv.hue, 1, hsv.value).toColor(),
+    final currentColor = HSVColor.fromAHSV(
+      1.0,
+      hsv.hue,
+      hsv.saturation,
+      hsv.value,
+    ).toColor();
+
+    // Saturation thumb inside the disk (hidden at the extremes; the ring thumb
+    // takes over when saturation is full).
+    if (hsv.saturation > 0.02 && hsv.saturation < 0.98 && hsv.value > 0.02) {
+      final satRadius = diskRadius * hsv.saturation;
+      final satThumb = Offset(
+        center.dx + math.cos(angle) * satRadius,
+        center.dy + math.sin(angle) * satRadius,
+      );
+      canvas.drawCircle(satThumb, 8.5, Paint()..color = Colors.white);
+      canvas.drawCircle(satThumb, 6, Paint()..color = currentColor);
+    }
+
+    // Hue thumb centered on the ring.
+    final ringThumb = Offset(
+      center.dx + math.cos(angle) * ringRadius,
+      center.dy + math.sin(angle) * ringRadius,
     );
+    canvas.drawCircle(ringThumb, 10, Paint()..color = Colors.white);
+    canvas.drawCircle(ringThumb, 7, Paint()..color = currentColor);
   }
 
   @override
   bool shouldRepaint(covariant _WheelPainter oldDelegate) =>
       oldDelegate.hsv != hsv;
+}
+
+/// Flat brightness slider matching the settings mockup: thin rounded track,
+/// amber fill and a 15dp amber thumb.
+class _BrightnessSlider extends StatelessWidget {
+  const _BrightnessSlider({
+    required this.value,
+    required this.onChanged,
+    required this.trackColor,
+    required this.thumbColor,
+  });
+
+  final double value;
+  final ValueChanged<double> onChanged;
+  final Color trackColor;
+  final Color thumbColor;
+
+  static const double _thumbRadius = 7.5;
+
+  void _update(double dx, double width) {
+    final usable = width - _thumbRadius * 2;
+    if (usable <= 0) return;
+    final next = ((dx - _thumbRadius) / usable).clamp(0.0, 1.0);
+    onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      slider: true,
+      value: '${(value * 100).round()}%',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => _update(d.localPosition.dx, width),
+            onHorizontalDragStart: (d) => _update(d.localPosition.dx, width),
+            onHorizontalDragUpdate: (d) => _update(d.localPosition.dx, width),
+            child: SizedBox(
+              width: width,
+              height: 24,
+              child: CustomPaint(
+                painter: _SliderPainter(
+                  value: value,
+                  trackColor: trackColor,
+                  activeColor: thumbColor,
+                  thumbColor: thumbColor,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SliderPainter extends CustomPainter {
+  const _SliderPainter({
+    required this.value,
+    required this.trackColor,
+    required this.activeColor,
+    required this.thumbColor,
+  });
+
+  final double value;
+  final Color trackColor;
+  final Color activeColor;
+  final Color thumbColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centerY = size.height / 2;
+    const trackHeight = 7.0;
+    const thumbRadius = _BrightnessSlider._thumbRadius;
+    final track = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, centerY - trackHeight / 2, size.width, trackHeight),
+      const Radius.circular(trackHeight / 2),
+    );
+    canvas.drawRRect(track, Paint()..color = trackColor);
+
+    final usable = math.max(0.0, size.width - thumbRadius * 2);
+    final clamped = value.clamp(0.0, 1.0);
+    final thumbX = thumbRadius + usable * clamped;
+    if (clamped > 0) {
+      canvas.save();
+      canvas.clipRRect(track);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, thumbX, size.height),
+        Paint()..color = activeColor,
+      );
+      canvas.restore();
+    }
+    canvas.drawCircle(
+      Offset(thumbX, centerY),
+      thumbRadius,
+      Paint()..color = thumbColor,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SliderPainter oldDelegate) =>
+      oldDelegate.value != value ||
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.thumbColor != thumbColor;
 }
