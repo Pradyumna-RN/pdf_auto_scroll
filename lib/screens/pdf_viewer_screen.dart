@@ -144,6 +144,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
           _provider.rememberScrollFraction(
             path,
             (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0),
+            page: _currentPage.value,
+            pageCount: _provider.pageCount,
           ),
         );
       }
@@ -313,6 +315,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         _provider.rememberScrollFraction(
           path,
           (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0),
+          page: _currentPage.value,
+          pageCount: _provider.pageCount,
         ),
       );
     });

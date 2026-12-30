@@ -19,6 +19,9 @@ class PdfViewerProvider extends ChangeNotifier {
   static const String _speedKey = 'pdf_reading_speed';
   static const String _pathKey = 'pdf_last_path';
   static const String _scrollPrefix = 'pdf_scroll_';
+  static const String _pageKey = 'pdf_last_page';
+  static const String _pageCountKey = 'pdf_last_page_count';
+  static const String _progressKey = 'pdf_last_progress';
 
   /// Width (in pixels) each PDF page is rasterised at. High enough for
   /// crisp text on phones without blowing up memory for long documents.
@@ -34,6 +37,9 @@ class PdfViewerProvider extends ChangeNotifier {
   String _fileName = '';
   String? _recentPath;
   String _recentFileName = '';
+  int _recentPage = 1;
+  int _recentPageCount = 0;
+  double _recentProgress = 0;
   bool _isLoading = false;
   String? _errorMessage;
   double _speed = defaultSpeed;
@@ -64,6 +70,15 @@ class PdfViewerProvider extends ChangeNotifier {
   String? get recentPath => _recentPath;
   String get recentFileName => _recentFileName;
   bool get hasRecentDocument => _recentPath != null;
+
+  /// The page the recent document was last left on (1-based).
+  int get recentPage => _recentPage;
+
+  /// Total pages of the recent document, or 0 when unknown.
+  int get recentPageCount => _recentPageCount;
+
+  /// Reading progress (0..1) of the recent document.
+  double get recentProgress => _recentProgress;
 
   /// Increments every time a new document is ready so the UI can reset.
   int get documentRevision => _documentRevision;
@@ -122,6 +137,12 @@ class PdfViewerProvider extends ChangeNotifier {
       if (storedPath != null && File(storedPath).existsSync()) {
         _recentPath = storedPath;
         _recentFileName = _baseName(storedPath);
+        _recentPage = (_prefs?.getInt(_pageKey) ?? 1).clamp(1, 1 << 30);
+        _recentPageCount = _prefs?.getInt(_pageCountKey) ?? 0;
+        _recentProgress = (_prefs?.getDouble(_progressKey) ?? 0).clamp(
+          0.0,
+          1.0,
+        );
       }
       notifyListeners();
 
@@ -210,6 +231,9 @@ class PdfViewerProvider extends ChangeNotifier {
       _isLoading = false;
       _recentPath = path;
       _recentFileName = _fileName;
+      _recentPage = 1;
+      _recentPageCount = document.pagesCount;
+      _recentProgress = 0;
 
       unawaited(_prefs?.setString(_pathKey, path) ?? Future<void>.value());
       notifyListeners();
@@ -238,11 +262,27 @@ class PdfViewerProvider extends ChangeNotifier {
     }
   }
 
-  /// Persists [fraction] (clamped to 0..1) for [path].
-  Future<void> rememberScrollFraction(String path, double fraction) async {
+  /// Persists [fraction] (clamped to 0..1) for [path], along with the current
+  /// page and page count so the home screen can show reading progress.
+  Future<void> rememberScrollFraction(
+    String path,
+    double fraction, {
+    int? page,
+    int? pageCount,
+  }) async {
     try {
       await _prefsReady();
-      await _prefs?.setDouble('$_scrollPrefix$path', fraction.clamp(0.0, 1.0));
+      final clamped = fraction.clamp(0.0, 1.0).toDouble();
+      await _prefs?.setDouble('$_scrollPrefix$path', clamped);
+      _recentProgress = clamped;
+      if (page != null && page > 0) _recentPage = page;
+      if (pageCount != null && pageCount > 0) _recentPageCount = pageCount;
+      if (_recentPath == path) {
+        await _prefs?.setDouble(_progressKey, clamped);
+        await _prefs?.setInt(_pageKey, _recentPage);
+        await _prefs?.setInt(_pageCountKey, _recentPageCount);
+        notifyListeners();
+      }
     } catch (_) {
       // Best effort.
     }
@@ -252,6 +292,13 @@ class PdfViewerProvider extends ChangeNotifier {
     try {
       await _prefsReady();
       await _prefs?.remove('$_scrollPrefix$path');
+      if (_recentPath == path) {
+        _recentProgress = 0;
+        _recentPage = 1;
+        await _prefs?.setDouble(_progressKey, 0);
+        await _prefs?.setInt(_pageKey, 1);
+        notifyListeners();
+      }
     } catch (_) {
       // Not critical.
     }

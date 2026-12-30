@@ -76,6 +76,7 @@ ThemeData appTheme(Brightness brightness, Palette palette) {
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
+    fontFamily: 'Outfit',
     scaffoldBackgroundColor: scheme.surface,
     visualDensity: VisualDensity.standard,
     // Flat: no ripples, no elevation tints, no surface gradients.
