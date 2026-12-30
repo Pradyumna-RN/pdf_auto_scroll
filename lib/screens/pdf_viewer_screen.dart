@@ -800,26 +800,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         // The floating chrome insets itself instead of the whole screen.
         body: Stack(
           children: [
-            // Soft vertical wash behind the document; keeps the paper feeling
-            // lit instead of pasted on a flat fill.
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      colorScheme.surface,
-                      Color.lerp(
-                        colorScheme.surface,
-                        colorScheme.surfaceDim,
-                        0.6,
-                      )!,
-                    ],
-                  ),
-                ),
-              ),
-            ),
+            Positioned.fill(child: ColoredBox(color: colorScheme.surface)),
             Positioned.fill(
               child: Listener(
                 behavior: HitTestBehavior.translucent,
@@ -1173,6 +1154,7 @@ class _TopBar extends StatelessWidget {
       Expressive.radiusXLarge,
       side: BorderSide(color: rimColor, width: 1.5),
     );
+    final clipShape = Expressive.shape(Expressive.radiusXLarge);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
@@ -1189,7 +1171,7 @@ class _TopBar extends StatelessWidget {
         ),
         child: Material(
           color: Colors.transparent,
-          shape: shape,
+          shape: clipShape,
           clipBehavior: Clip.antiAlias,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
@@ -1229,9 +1211,9 @@ class _TopBar extends StatelessWidget {
                                     style: textTheme.titleLarge?.copyWith(
                                       color: palette.tan,
                                       fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.5,
-                                      fontSize: 24,
-                                      height: 1.1,
+                                      letterSpacing: -0.4,
+                                      fontSize: 20,
+                                      height: 1.15,
                                     ),
                                   ),
                                   if (info.pages > 0) ...[
@@ -1247,8 +1229,8 @@ class _TopBar extends StatelessWidget {
                                               ?.copyWith(
                                                 color: metaColor,
                                                 fontWeight: FontWeight.w700,
-                                                fontSize: 14,
-                                                height: 1.1,
+                                                fontSize: 13,
+                                                height: 1.15,
                                               ),
                                         );
                                       },
@@ -1391,6 +1373,7 @@ class _BottomControls extends StatelessWidget {
       Expressive.radiusXLarge,
       side: BorderSide(color: rimColor, width: 1.5),
     );
+    final clipShape = Expressive.shape(Expressive.radiusXLarge);
 
     return Consumer<PdfViewerProvider>(
       builder: (context, provider, _) {
@@ -1417,7 +1400,7 @@ class _BottomControls extends StatelessWidget {
             ),
             child: Material(
               color: Colors.transparent,
-              shape: shape,
+              shape: clipShape,
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(11, 16, 11, 12),
@@ -2130,14 +2113,7 @@ class _LoadingView extends StatelessWidget {
               height: 104,
               decoration: ShapeDecoration(
                 shape: Expressive.shape(Expressive.radiusLarge),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color.lerp(palette.amber, const Color(0xFFFFFFFF), 0.16)!,
-                    Color.lerp(palette.amber, palette.navy, 0.12)!,
-                  ],
-                ),
+                color: palette.amber,
                 shadows: Expressive.shadow(
                   palette.amber,
                   alpha: 0.4,
@@ -2226,14 +2202,7 @@ class _MessageView extends StatelessWidget {
               height: 108,
               decoration: ShapeDecoration(
                 shape: Expressive.shape(Expressive.radiusLarge),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color.lerp(palette.amber, const Color(0xFFFFFFFF), 0.16)!,
-                    Color.lerp(palette.amber, palette.navy, 0.12)!,
-                  ],
-                ),
+                color: palette.amber,
                 shadows: Expressive.shadow(
                   palette.amber,
                   alpha: 0.36,
@@ -2327,6 +2296,7 @@ class _FindBar extends StatelessWidget {
       Expressive.radiusXLarge,
       side: BorderSide(color: rimColor, width: 1.5),
     );
+    final clipShape = Expressive.shape(Expressive.radiusXLarge);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
@@ -2343,7 +2313,7 @@ class _FindBar extends StatelessWidget {
         ),
         child: Material(
           color: Colors.transparent,
-          shape: shape,
+          shape: clipShape,
           clipBehavior: Clip.antiAlias,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),

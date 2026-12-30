@@ -444,20 +444,7 @@ class _PaletteSheetState extends State<PaletteSheet> {
       child: Container(
         decoration: ShapeDecoration(
           shape: shape,
-          // Same tonal wash as the reader's floating panels: lit from the top,
-          // settling into the container color.
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              colorScheme.surfaceContainerLow,
-              Color.lerp(
-                colorScheme.surfaceContainerLow,
-                colorScheme.surfaceContainerHigh,
-                0.7,
-              )!,
-            ],
-          ),
+          color: colorScheme.surfaceContainerLow,
           shadows: [
             BoxShadow(
               color: palette.navy.withValues(alpha: isDark ? 0.6 : 0.22),
@@ -504,18 +491,7 @@ class _PaletteSheetState extends State<PaletteSheet> {
                           height: 52,
                           decoration: ShapeDecoration(
                             shape: Expressive.shape(17),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Color.lerp(
-                                  palette.amber,
-                                  const Color(0xFFFFFFFF),
-                                  0.16,
-                                )!,
-                                Color.lerp(palette.amber, palette.navy, 0.14)!,
-                              ],
-                            ),
+                            color: palette.amber,
                             shadows: Expressive.shadow(
                               palette.amber,
                               alpha: 0.34,
