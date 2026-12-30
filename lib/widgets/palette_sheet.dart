@@ -45,7 +45,6 @@ class _SheetColors {
     required this.rim,
     required this.meta,
     required this.button,
-    required this.track,
     required this.fieldBg,
     required this.fieldRim,
     required this.handle,
@@ -63,7 +62,6 @@ class _SheetColors {
       rim: mix(0.51),
       meta: Color.lerp(palette.tan, palette.navy, 0.22)!,
       button: mix(0.17),
-      track: mix(0.22),
       fieldBg: mix(0.11),
       fieldRim: mix(0.22),
       handle: mix(0.30),
@@ -79,7 +77,6 @@ class _SheetColors {
   final Color rim;
   final Color meta;
   final Color button;
-  final Color track;
   final Color fieldBg;
   final Color fieldRim;
   final Color handle;
@@ -378,8 +375,9 @@ class _PaletteSheetState extends State<PaletteSheet> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.meta,
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
+                  letterSpacing: -0.1,
                   height: 1.15,
                 ),
               ),
@@ -621,8 +619,8 @@ class _PaletteSheetState extends State<PaletteSheet> {
                     const SizedBox(height: 15),
                     // Wheel + brightness card.
                     Container(
-                      height: 246,
-                      padding: const EdgeInsets.fromLTRB(16, 16, 20, 14),
+                      height: 251,
+                      padding: const EdgeInsets.fromLTRB(17, 17, 17, 17),
                       decoration: ShapeDecoration(
                         shape: Expressive.shape(
                           32,
@@ -639,30 +637,9 @@ class _PaletteSheetState extends State<PaletteSheet> {
                             ),
                           ),
                           const Spacer(),
-                          SizedBox(
-                            height: 24,
-                            child: Row(
-                              children: [
-                                Text(
-                                  'Brightness',
-                                  style: TextStyle(
-                                    color: colors.meta,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.0,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: _BrightnessSlider(
-                                    value: _hsv.value,
-                                    onChanged: _applyHsvValue,
-                                    trackColor: colors.track,
-                                    thumbColor: colors.amber,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          _BrightnessSlider(
+                            value: _hsv.value,
+                            onChanged: _applyHsvValue,
                           ),
                         ],
                       ),
@@ -795,19 +772,18 @@ class _PaletteSheetState extends State<PaletteSheet> {
   }
 }
 
-/// A self-contained HSV color wheel: hue on the outer ring, saturation inside
-/// it (white center, full-strength colour edge), with a ring thumb showing the
-/// active hue + colour and an inner thumb showing the saturation position.
+/// Full-disc HSV color wheel: hue around the rim (red at the top moving
+/// clockwise) blending from a soft centre grey at the middle to full-saturation
+/// colour at the edge. A single round thumb shows the current colour at its
+/// hue/saturation position.
 class _ColorWheel extends StatelessWidget {
   const _ColorWheel({required this.hsv, required this.onChanged});
 
   final HSVColor hsv;
   final ValueChanged<HSVColor> onChanged;
 
-  static const double _size = 180;
-  static const double _ringThickness = 26;
-  static const double _gap = 2;
-  static const double _diskRadius = _size / 2 - _ringThickness - _gap;
+  static const double _size = 176;
+  static const double _discRadius = _size / 2;
 
   void _handlePosition(Offset local, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
@@ -815,16 +791,10 @@ class _ColorWheel extends StatelessWidget {
     final dy = local.dy - center.dy;
     final distance = math.sqrt(dx * dx + dy * dy);
 
-    double hue = hsv.hue;
-    double saturation = hsv.saturation;
-
-    if (distance > _diskRadius + _gap / 2) {
-      final angle =
-          (math.atan2(dy, dx) + math.pi / 2 + 2 * math.pi) % (2 * math.pi);
-      hue = angle / (2 * math.pi) * 360.0;
-    } else {
-      saturation = (distance / _diskRadius).clamp(0.0, 1.0);
-    }
+    final angle =
+        (math.atan2(dy, dx) + math.pi / 2 + 2 * math.pi) % (2 * math.pi);
+    final hue = angle / (2 * math.pi) * 360.0;
+    final saturation = (distance / _discRadius).clamp(0.0, 1.0);
 
     // Touching the wheel while the colour is black (value 0, as in the default
     // Panels slot) would otherwise leave the colour unchanged; lift value so
@@ -862,46 +832,40 @@ class _WheelPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
-    const ringThickness = _ColorWheel._ringThickness;
-    const diskRadius = _ColorWheel._diskRadius;
-    const steps = 360;
+    final discRect = Rect.fromCircle(center: center, radius: radius);
 
-    // Hue ring: flat hue wedges, red at the top moving clockwise.
-    final ringRadius = radius - ringThickness / 2;
-    final ringRect = Rect.fromCircle(center: center, radius: ringRadius);
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = ringThickness;
-    for (var i = 0; i < steps; i++) {
-      ringPaint.color = HSVColor.fromAHSV(
-        1.0,
-        i * 360.0 / steps,
-        1.0,
-        1.0,
-      ).toColor();
-      final start = -math.pi / 2 + i * (2 * math.pi / steps);
-      canvas.drawArc(
-        ringRect,
-        start,
-        (2 * math.pi / steps) + 0.04,
-        false,
-        ringPaint,
-      );
-    }
-
-    // Inner disk: saturation ramp for the current hue. The 2dp gap around it
-    // lets the card background act as a dark outline separating it from the
-    // ring.
-    final diskPaint = Paint()
-      ..shader = RadialGradient(
+    // Hue sweep: 30-degree hue stops so RGB interpolation follows HSV hue
+    // exactly, red at the top moving clockwise.
+    final discPaint = Paint()
+      ..shader = SweepGradient(
         colors: [
-          Colors.white,
-          HSVColor.fromAHSV(1.0, hsv.hue, 1.0, 1.0).toColor(),
+          for (var i = 0; i <= 12; i++)
+            HSVColor.fromAHSV(1.0, (i * 30) % 360, 1.0, 1.0).toColor(),
         ],
-      ).createShader(Rect.fromCircle(center: center, radius: diskRadius));
-    canvas.drawCircle(center, diskRadius, diskPaint);
+        transform: const GradientRotation(-math.pi / 2),
+      ).createShader(discRect);
 
+    canvas.save();
+    canvas.clipPath(Path()..addOval(discRect));
+    canvas.drawRect(discRect, discPaint);
+
+    // Radial saturation ramp: soft grey at the centre fading out to the full
+    // hue at the rim.
+    const centerGrey = Color(0xFF8C8D88);
+    final fadePaint = Paint()
+      ..shader = RadialGradient(
+        colors: [centerGrey, centerGrey.withValues(alpha: 0)],
+      ).createShader(discRect);
+    canvas.drawCircle(center, radius, fadePaint);
+    canvas.restore();
+
+    // Round colour thumb at the current hue/saturation position.
     final angle = hsv.hue / 360.0 * 2 * math.pi - math.pi / 2;
+    final thumbRadius = radius * hsv.saturation;
+    final thumb = Offset(
+      center.dx + math.cos(angle) * thumbRadius,
+      center.dy + math.sin(angle) * thumbRadius,
+    );
     final currentColor = HSVColor.fromAHSV(
       1.0,
       hsv.hue,
@@ -909,25 +873,15 @@ class _WheelPainter extends CustomPainter {
       hsv.value,
     ).toColor();
 
-    // Saturation thumb inside the disk (hidden at the extremes; the ring thumb
-    // takes over when saturation is full).
-    if (hsv.saturation > 0.02 && hsv.saturation < 0.98 && hsv.value > 0.02) {
-      final satRadius = diskRadius * hsv.saturation;
-      final satThumb = Offset(
-        center.dx + math.cos(angle) * satRadius,
-        center.dy + math.sin(angle) * satRadius,
-      );
-      canvas.drawCircle(satThumb, 8.5, Paint()..color = Colors.white);
-      canvas.drawCircle(satThumb, 6, Paint()..color = currentColor);
-    }
-
-    // Hue thumb centered on the ring.
-    final ringThumb = Offset(
-      center.dx + math.cos(angle) * ringRadius,
-      center.dy + math.sin(angle) * ringRadius,
+    canvas.drawCircle(
+      thumb + const Offset(0, 2),
+      14.5,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.45)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
-    canvas.drawCircle(ringThumb, 10, Paint()..color = Colors.white);
-    canvas.drawCircle(ringThumb, 7, Paint()..color = currentColor);
+    canvas.drawCircle(thumb, 14.5, Paint()..color = Colors.white);
+    canvas.drawCircle(thumb, 12, Paint()..color = currentColor);
   }
 
   @override
@@ -935,22 +889,17 @@ class _WheelPainter extends CustomPainter {
       oldDelegate.hsv != hsv;
 }
 
-/// Flat brightness slider matching the settings mockup: thin rounded track,
-/// amber fill and a 15dp amber thumb.
+/// Brightness (value) slider: thick black-to-white rounded pill with a
+/// white-ringed, black-outlined thumb whose fill is the current brightness
+/// grey.
 class _BrightnessSlider extends StatelessWidget {
-  const _BrightnessSlider({
-    required this.value,
-    required this.onChanged,
-    required this.trackColor,
-    required this.thumbColor,
-  });
+  const _BrightnessSlider({required this.value, required this.onChanged});
 
   final double value;
   final ValueChanged<double> onChanged;
-  final Color trackColor;
-  final Color thumbColor;
 
-  static const double _thumbRadius = 7.5;
+  static const double _height = 28;
+  static const double _thumbRadius = 14;
 
   void _update(double dx, double width) {
     final usable = width - _thumbRadius * 2;
@@ -962,6 +911,7 @@ class _BrightnessSlider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      label: 'Brightness',
       slider: true,
       value: '${(value * 100).round()}%',
       child: LayoutBuilder(
@@ -974,15 +924,8 @@ class _BrightnessSlider extends StatelessWidget {
             onHorizontalDragUpdate: (d) => _update(d.localPosition.dx, width),
             child: SizedBox(
               width: width,
-              height: 24,
-              child: CustomPaint(
-                painter: _SliderPainter(
-                  value: value,
-                  trackColor: trackColor,
-                  activeColor: thumbColor,
-                  thumbColor: thumbColor,
-                ),
-              ),
+              height: _height,
+              child: CustomPaint(painter: _SliderPainter(value: value)),
             ),
           );
         },
@@ -992,52 +935,53 @@ class _BrightnessSlider extends StatelessWidget {
 }
 
 class _SliderPainter extends CustomPainter {
-  const _SliderPainter({
-    required this.value,
-    required this.trackColor,
-    required this.activeColor,
-    required this.thumbColor,
-  });
+  const _SliderPainter({required this.value});
 
   final double value;
-  final Color trackColor;
-  final Color activeColor;
-  final Color thumbColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     final centerY = size.height / 2;
-    const trackHeight = 7.0;
-    const thumbRadius = _BrightnessSlider._thumbRadius;
+    const trackHeight = 18.0;
+    final trackRect = Rect.fromLTWH(
+      0,
+      centerY - trackHeight / 2,
+      size.width,
+      trackHeight,
+    );
     final track = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, centerY - trackHeight / 2, size.width, trackHeight),
+      trackRect,
       const Radius.circular(trackHeight / 2),
     );
-    canvas.drawRRect(track, Paint()..color = trackColor);
+    final trackPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF000000), Color(0xFFFFFFFF)],
+      ).createShader(trackRect);
+    canvas.drawRRect(track, trackPaint);
 
+    const thumbRadius = _BrightnessSlider._thumbRadius;
     final usable = math.max(0.0, size.width - thumbRadius * 2);
     final clamped = value.clamp(0.0, 1.0);
     final thumbX = thumbRadius + usable * clamped;
-    if (clamped > 0) {
-      canvas.save();
-      canvas.clipRRect(track);
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, thumbX, size.height),
-        Paint()..color = activeColor,
-      );
-      canvas.restore();
-    }
+    final center = Offset(thumbX, centerY);
+
     canvas.drawCircle(
-      Offset(thumbX, centerY),
+      center + const Offset(0, 1.5),
       thumbRadius,
-      Paint()..color = thumbColor,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.5)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    canvas.drawCircle(center, thumbRadius, Paint()..color = Colors.black);
+    canvas.drawCircle(center, 12, Paint()..color = Colors.white);
+    canvas.drawCircle(
+      center,
+      8,
+      Paint()..color = Color.lerp(Colors.black, Colors.white, clamped)!,
     );
   }
 
   @override
   bool shouldRepaint(covariant _SliderPainter oldDelegate) =>
-      oldDelegate.value != value ||
-      oldDelegate.trackColor != trackColor ||
-      oldDelegate.activeColor != activeColor ||
-      oldDelegate.thumbColor != thumbColor;
+      oldDelegate.value != value;
 }

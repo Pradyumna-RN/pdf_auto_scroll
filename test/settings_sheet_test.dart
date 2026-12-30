@@ -49,7 +49,6 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Brightness'), findsOneWidget);
     expect(find.text('Presets'), findsOneWidget);
     expect(find.text('Hex values'), findsOneWidget);
     expect(find.text('Check for updates'), findsOneWidget);
