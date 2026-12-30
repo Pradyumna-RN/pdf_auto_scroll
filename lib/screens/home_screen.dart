@@ -123,6 +123,8 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => PdfViewerScreen(initialPath: path),
       ),
     );
+    // Fast-forward is a reader-only boost; returning home shows normal speed.
+    _provider.exitFastForward();
   }
 
   Future<void> _pickAndOpen() async {
@@ -666,7 +668,7 @@ class _SpeedCard extends StatelessWidget {
                     thumbColor: palette.navy,
                   ),
                   child: Slider(
-                    value: provider.speed,
+                    value: provider.normalSpeed,
                     min: PdfViewerProvider.minSpeed,
                     max: PdfViewerProvider.maxSpeed,
                     divisions: 75,
@@ -674,7 +676,7 @@ class _SpeedCard extends StatelessWidget {
                     // One tick per quarter step: the slider feels notched
                     // rather than smooth, and matches the preset chips.
                     onChanged: (value) {
-                      final before = (provider.speed * 4).round();
+                      final before = (provider.normalSpeed * 4).round();
                       provider.setSpeed(value);
                       if ((value * 4).round() != before) {
                         Haptics.selection();
@@ -693,7 +695,8 @@ class _SpeedCard extends StatelessWidget {
                         child: _SpeedPreset(
                           value: _presets[i],
                           selected:
-                              (provider.speed - _presets[i]).abs() < 0.005,
+                              (provider.normalSpeed - _presets[i]).abs() <
+                              0.005,
                           onTap: () => provider.setSpeed(_presets[i]),
                         ),
                       ),

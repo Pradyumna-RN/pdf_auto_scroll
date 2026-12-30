@@ -16,7 +16,27 @@ class PdfViewerProvider extends ChangeNotifier {
   static const double maxSpeed = 4.0;
   static const double defaultSpeed = 1.0;
 
+  /// Fast-forward is a temporary speed boost layered over the normal reading
+  /// speed. The quick button jumps to [defaultFastForwardSpeed] unless the
+  /// user picks another value from 1x to 10x.
+  static const double minFastForwardSpeed = 1.0;
+  static const double maxFastForwardSpeed = 10.0;
+  static const double defaultFastForwardSpeed = 4.0;
+  static const List<double> fastForwardSpeeds = <double>[
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+  ];
+
   static const String _speedKey = 'pdf_reading_speed';
+  static const String _fastForwardSpeedKey = 'pdf_fast_forward_speed';
   static const String _pathKey = 'pdf_last_path';
   static const String _scrollPrefix = 'pdf_scroll_';
   static const String _pageKey = 'pdf_last_page';
@@ -42,7 +62,9 @@ class PdfViewerProvider extends ChangeNotifier {
   double _recentProgress = 0;
   bool _isLoading = false;
   String? _errorMessage;
-  double _speed = defaultSpeed;
+  double _normalSpeed = defaultSpeed;
+  double _fastForwardSpeed = defaultFastForwardSpeed;
+  bool _fastForwarding = false;
   bool _isRunning = false;
   int _documentRevision = 0;
   int _externalOpenRevision = 0;
@@ -102,12 +124,24 @@ class PdfViewerProvider extends ChangeNotifier {
   /// Width / height for every page. Used to lay pages out before rendering.
   List<double> get aspectRatios => _aspectRatios;
 
-  double get speed => _speed;
+  /// Effective scrolling speed: the fast-forward speed while fast-forward is
+  /// engaged, otherwise the normal reading speed.
+  double get speed => _fastForwarding ? _fastForwardSpeed : _normalSpeed;
+
+  /// The reading speed configured by the slider / +/- controls.
+  double get normalSpeed => _normalSpeed;
+
+  double get fastForwardSpeed => _fastForwardSpeed;
+
+  bool get isFastForwarding => _fastForwarding;
+
+  String get fastForwardSpeedLabel =>
+      _formatFastForwardSpeed(_fastForwardSpeed);
 
   /// Seconds needed to scroll one full page at the current speed.
-  double get secondsPerPage => 60.0 / _speed;
+  double get secondsPerPage => 60.0 / speed;
 
-  String get speedLabel => '${_speed.toStringAsFixed(2)}×';
+  String get speedLabel => '${speed.toStringAsFixed(2)}×';
 
   String get paceLabel {
     final seconds = secondsPerPage.round();
@@ -129,9 +163,14 @@ class PdfViewerProvider extends ChangeNotifier {
   Future<void> initialize() async {
     try {
       _prefs = await SharedPreferences.getInstance();
-      _speed = (_prefs?.getDouble(_speedKey) ?? defaultSpeed)
+      _normalSpeed = (_prefs?.getDouble(_speedKey) ?? defaultSpeed)
           .clamp(minSpeed, maxSpeed)
           .toDouble();
+      _fastForwardSpeed =
+          (_prefs?.getDouble(_fastForwardSpeedKey) ?? defaultFastForwardSpeed)
+              .clamp(minFastForwardSpeed, maxFastForwardSpeed)
+              .toDouble();
+      _fastForwarding = false;
 
       final storedPath = _prefs?.getString(_pathKey);
       if (storedPath != null && File(storedPath).existsSync()) {
@@ -189,6 +228,7 @@ class PdfViewerProvider extends ChangeNotifier {
     _isLoading = true;
     _errorMessage = null;
     _isRunning = false;
+    _fastForwarding = false;
     _preparedPages = 0;
     _totalPages = 0;
     notifyListeners();
@@ -400,11 +440,48 @@ class PdfViewerProvider extends ChangeNotifier {
     }
   }
 
+  /// Turns fast-forward on or off. Toggling off returns to the normal reading
+  /// speed without changing it.
+  void toggleFastForward() {
+    if (!hasDocument || _isLoading) return;
+    _fastForwarding = !_fastForwarding;
+    notifyListeners();
+  }
+
+  /// Leaves fast-forward mode, if it is engaged, without touching the speeds.
+  void exitFastForward() {
+    if (!_fastForwarding) return;
+    _fastForwarding = false;
+    notifyListeners();
+  }
+
+  /// Chooses the fast-forward speed (clamped to 1x..10x) and engages
+  /// fast-forward so the chosen pace takes effect immediately.
+  Future<void> setFastForwardSpeed(double value) async {
+    final next = value
+        .clamp(minFastForwardSpeed, maxFastForwardSpeed)
+        .toDouble();
+    final changed = next != _fastForwardSpeed || !_fastForwarding;
+    _fastForwardSpeed = next;
+    _fastForwarding = true;
+    if (!changed) return;
+    notifyListeners();
+    try {
+      await _prefs?.setDouble(_fastForwardSpeedKey, next);
+    } catch (error) {
+      debugPrint('Failed to save fast-forward speed: $error');
+    }
+  }
+
+  /// Changes the normal reading speed, leaving fast-forward mode.
   Future<void> setSpeed(double value) async {
     final next = value.clamp(minSpeed, maxSpeed).toDouble();
-    if (next == _speed) return;
-    _speed = next;
+    if (next == _normalSpeed && !_fastForwarding) return;
+    final speedChanged = next != _normalSpeed;
+    _normalSpeed = next;
+    _fastForwarding = false;
     notifyListeners();
+    if (!speedChanged) return;
     try {
       await _prefs?.setDouble(_speedKey, next);
     } catch (error) {
@@ -412,11 +489,27 @@ class PdfViewerProvider extends ChangeNotifier {
     }
   }
 
+  /// Steps the speed up or down. While fast-forward is active this adjusts the
+  /// fast-forward speed, so the displayed speed never jumps back to normal.
+  Future<void> nudgeSpeed(double delta) async {
+    if (_fastForwarding) {
+      await setFastForwardSpeed(_fastForwardSpeed + delta);
+    } else {
+      await setSpeed(_normalSpeed + delta);
+    }
+  }
+
   @override
   void dispose() {
     _isRunning = false;
+    _fastForwarding = false;
     unawaited(_releaseDocument());
     super.dispose();
+  }
+
+  static String _formatFastForwardSpeed(double value) {
+    if (value == value.roundToDouble()) return '${value.round()}×';
+    return '${value.toStringAsFixed(2)}×';
   }
 
   static String _baseName(String path) {

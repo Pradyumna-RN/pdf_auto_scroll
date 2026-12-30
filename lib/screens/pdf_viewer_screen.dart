@@ -15,6 +15,7 @@ import '../services/haptics.dart';
 import '../services/pdf_search_service.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
+import '../widgets/fast_forward_sheet.dart';
 import '../widgets/pressable_scale.dart';
 
 /// A continuous PDF reader with a smooth, frame-driven auto scroller.
@@ -322,15 +323,15 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     });
   }
 
-  void _restart() {
-    if (!_scrollController.hasClients) return;
-    _scrollController.jumpTo(0);
-    _currentPage.value = 1;
-    _progress.value = 0;
-    final path = _provider.filePath;
-    if (path != null) {
-      unawaited(_provider.clearScrollFraction(path));
-    }
+  Future<void> _openFastForwardSettings() async {
+    if (!_provider.hasDocument || _provider.isLoading) return;
+    Haptics.tap();
+    final selected = await showFastForwardSheet(
+      context,
+      selectedSpeed: _provider.fastForwardSpeed,
+    );
+    if (!mounted || selected == null) return;
+    await _provider.setFastForwardSpeed(selected);
   }
 
   void _setScrubbing(bool scrubbing) {
@@ -892,7 +893,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                     child: SafeArea(
                       top: false,
                       minimum: const EdgeInsets.only(bottom: 8),
-                      child: _BottomControls(onRestart: _restart),
+                      child: _BottomControls(
+                        onFastForwardSettings: _openFastForwardSettings,
+                      ),
                     ),
                   );
                 },
@@ -1356,9 +1359,9 @@ class _CircleIconButton extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _BottomControls extends StatelessWidget {
-  const _BottomControls({required this.onRestart});
+  const _BottomControls({required this.onFastForwardSettings});
 
-  final VoidCallback onRestart;
+  final VoidCallback onFastForwardSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -1382,7 +1385,7 @@ class _BottomControls extends StatelessWidget {
         void nudgeSpeed(double delta) {
           if (!enabled) return;
           Haptics.selection();
-          provider.setSpeed(provider.speed + delta);
+          provider.nudgeSpeed(delta);
         }
 
         return Padding(
@@ -1467,12 +1470,24 @@ class _BottomControls extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         _DockButton(
-                          semanticLabel: 'Back to first page',
-                          onTap: enabled ? onRestart : null,
+                          semanticLabel: provider.isFastForwarding
+                              ? 'Turn off fast-forward'
+                              : 'Fast-forward at '
+                                    '${provider.fastForwardSpeedLabel}',
+                          onTap: enabled
+                              ? () {
+                                  Haptics.toggle();
+                                  provider.toggleFastForward();
+                                }
+                              : null,
+                          onDoubleTap: enabled ? onFastForwardSettings : null,
+                          active: provider.isFastForwarding,
                           child: Icon(
-                            Icons.vertical_align_top_rounded,
+                            Icons.fast_forward_rounded,
                             size: 26,
-                            color: palette.tan,
+                            color: provider.isFastForwarding
+                                ? palette.navy
+                                : palette.tan,
                           ),
                         ),
                       ],
@@ -1481,10 +1496,10 @@ class _BottomControls extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: _SpeedSlider(
-                        value: provider.speed,
+                        value: provider.normalSpeed,
                         enabled: enabled,
                         onChanged: (value) {
-                          final before = (provider.speed * 4).round();
+                          final before = (provider.normalSpeed * 4).round();
                           provider.setSpeed(value);
                           if ((value * 4).round() != before) {
                             Haptics.selection();
@@ -1580,16 +1595,22 @@ class _PlayButton extends StatelessWidget {
 }
 
 /// A 52dp dark circle used for the secondary reader controls (step down/up and
-/// restart). The glyph is laid out separately so the icon weight stays steady.
+/// fast-forward). The glyph is laid out separately so the icon weight stays
+/// steady. When [active] is true the circle fills with the accent color so an
+/// engaged toggle is visible at a glance.
 class _DockButton extends StatelessWidget {
   const _DockButton({
     required this.semanticLabel,
     required this.onTap,
     required this.child,
+    this.onDoubleTap,
+    this.active = false,
   });
 
   final String semanticLabel;
   final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
+  final bool active;
   final Widget child;
 
   @override
@@ -1601,6 +1622,7 @@ class _DockButton extends StatelessWidget {
     return PressableScale(
       enabled: enabled,
       onTap: onTap,
+      onDoubleTap: onDoubleTap,
       pressedScale: 0.9,
       semanticLabel: semanticLabel,
       child: Container(
@@ -1609,7 +1631,11 @@ class _DockButton extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: enabled ? buttonBg : buttonBg.withValues(alpha: 0.55),
+          color: active && enabled
+              ? palette.amber
+              : enabled
+              ? buttonBg
+              : buttonBg.withValues(alpha: 0.55),
         ),
         child: Opacity(opacity: enabled ? 1 : 0.4, child: child),
       ),
