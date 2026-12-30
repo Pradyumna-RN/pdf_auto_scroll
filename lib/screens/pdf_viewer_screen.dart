@@ -863,6 +863,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                     onBack: () => Navigator.of(context).maybePop(),
                     onSearch: _openFind,
                     progress: _progress,
+                    currentPage: _currentPage,
                   ),
                 ),
               ),
@@ -910,10 +911,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                     child: SafeArea(
                       top: false,
                       minimum: const EdgeInsets.only(bottom: 8),
-                      child: _BottomControls(
-                        currentPage: _currentPage,
-                        onRestart: _restart,
-                      ),
+                      child: _BottomControls(onRestart: _restart),
                     ),
                   );
                 },
@@ -1150,23 +1148,30 @@ class _TopBar extends StatelessWidget {
     required this.onBack,
     required this.onSearch,
     required this.progress,
+    required this.currentPage,
   });
 
   final VoidCallback onBack;
   final VoidCallback onSearch;
   final ValueListenable<double> progress;
+  final ValueListenable<int> currentPage;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // Warm near-black floating card with a muted tan rim, matching the home
+    // screen's Recent card and the classic reader mockup.
+    final cardColor = Color.lerp(palette.navy, palette.tan, 0.055)!;
+    final rimColor = Color.lerp(palette.navy, palette.tan, 0.46)!;
+    final trackColor = Color.lerp(palette.navy, palette.tan, 0.22)!;
+    final metaColor = Color.lerp(palette.tan, palette.navy, 0.22)!;
+    final buttonBg = Color.lerp(palette.navy, palette.tan, 0.17)!;
+
     final shape = Expressive.shape(
-      Expressive.radiusLarge,
-      side: BorderSide(
-        color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-      ),
+      Expressive.radiusXLarge,
+      side: BorderSide(color: rimColor, width: 1.5),
     );
 
     return Padding(
@@ -1174,23 +1179,10 @@ class _TopBar extends StatelessWidget {
       child: Container(
         decoration: ShapeDecoration(
           shape: shape,
-          // Tonal wash rather than a flat fill: it gives the floating bar a
-          // sense of material without a border-only look.
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              colorScheme.surfaceContainerLow,
-              Color.lerp(
-                colorScheme.surfaceContainerLow,
-                colorScheme.surfaceContainerHigh,
-                0.55,
-              )!,
-            ],
-          ),
+          color: cardColor,
           shadows: Expressive.floatingShadow(
             palette.navy,
-            alpha: isDark ? 0.55 : 0.16,
+            alpha: 0.6,
             blur: 28,
             y: 12,
           ),
@@ -1200,7 +1192,7 @@ class _TopBar extends StatelessWidget {
           shape: shape,
           clipBehavior: Clip.antiAlias,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1210,10 +1202,11 @@ class _TopBar extends StatelessWidget {
                       icon: Icons.arrow_back_rounded,
                       onPressed: onBack,
                       tooltip: 'Back',
-                      background: colorScheme.surfaceContainerHighest,
-                      foreground: colorScheme.onSurface,
+                      background: buttonBg,
+                      foreground: palette.tan,
+                      size: 48,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child:
                           Selector<
@@ -1227,24 +1220,40 @@ class _TopBar extends StatelessWidget {
                             builder: (context, info, _) {
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
                                     info.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: textTheme.titleMedium?.copyWith(
+                                    style: textTheme.titleLarge?.copyWith(
+                                      color: palette.tan,
                                       fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.3,
+                                      letterSpacing: -0.5,
+                                      fontSize: 24,
+                                      height: 1.1,
                                     ),
                                   ),
-                                  if (info.pages > 0)
-                                    Text(
-                                      '${info.pages} pages',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                  if (info.pages > 0) ...[
+                                    const SizedBox(height: 1),
+                                    ValueListenableBuilder<int>(
+                                      valueListenable: currentPage,
+                                      builder: (context, page, _) {
+                                        return Text(
+                                          'Page $page of ${info.pages}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.labelMedium
+                                              ?.copyWith(
+                                                color: metaColor,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 14,
+                                                height: 1.1,
+                                              ),
+                                        );
+                                      },
                                     ),
+                                  ],
                                 ],
                               );
                             },
@@ -1259,18 +1268,19 @@ class _TopBar extends StatelessWidget {
                           icon: Icons.search_rounded,
                           onPressed: canSearch ? onSearch : null,
                           tooltip: 'Search in PDF',
-                          background: colorScheme.primary,
-                          foreground: colorScheme.onPrimary,
+                          background: palette.amber,
+                          foreground: palette.navy,
+                          size: 48,
                         );
                       },
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                // Inset from the squircle's curved sides so the track's rounded
-                // ends are never clipped, and slightly narrower than the bar.
+                const SizedBox(height: 8),
+                // Inset from the card rim so the track's rounded ends sit
+                // comfortably inside the curved corners.
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: ValueListenableBuilder<double>(
                     valueListenable: progress,
                     builder: (context, value, _) {
@@ -1280,13 +1290,13 @@ class _TopBar extends StatelessWidget {
                         child: Container(
                           height: 5,
                           alignment: Alignment.centerLeft,
-                          color: colorScheme.primary.withValues(alpha: 0.12),
+                          color: trackColor,
                           child: FractionallySizedBox(
                             widthFactor: clamped,
                             heightFactor: 1,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                color: colorScheme.primary,
+                                color: palette.amber,
                                 borderRadius: BorderRadius.circular(99),
                               ),
                             ),
@@ -1296,7 +1306,6 @@ class _TopBar extends StatelessWidget {
                     },
                   ),
                 ),
-                const SizedBox(height: 10),
               ],
             ),
           ),
@@ -1328,12 +1337,10 @@ class _CircleIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
-    final fill = enabled
-        ? (background ?? colorScheme.surfaceContainerHighest)
-        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
-    final tint = enabled
-        ? (foreground ?? colorScheme.onSurface)
-        : colorScheme.onSurfaceVariant.withValues(alpha: 0.5);
+    final baseFill = background ?? colorScheme.surfaceContainerHighest;
+    final baseTint = foreground ?? colorScheme.onSurface;
+    final fill = enabled ? baseFill : baseFill.withValues(alpha: 0.5);
+    final tint = enabled ? baseTint : baseTint.withValues(alpha: 0.5);
     final button = Semantics(
       button: true,
       enabled: enabled,
@@ -1367,43 +1374,43 @@ class _CircleIconButton extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _BottomControls extends StatelessWidget {
-  const _BottomControls({required this.currentPage, required this.onRestart});
+  const _BottomControls({required this.onRestart});
 
-  final ValueNotifier<int> currentPage;
   final VoidCallback onRestart;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shape = Expressive.shape(Expressive.radiusXLarge);
-    // A navy panel warmed slightly toward the paper color at the far corner:
-    // just enough gradient to feel lit, never a glossy effect.
-    final panelGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [palette.navy, Color.lerp(palette.navy, palette.tan, 0.10)!],
+
+    final cardColor = Color.lerp(palette.navy, palette.tan, 0.055)!;
+    final rimColor = Color.lerp(palette.navy, palette.tan, 0.46)!;
+    final metaColor = Color.lerp(palette.tan, palette.navy, 0.22)!;
+
+    final shape = Expressive.shape(
+      Expressive.radiusXLarge,
+      side: BorderSide(color: rimColor, width: 1.5),
     );
 
     return Consumer<PdfViewerProvider>(
       builder: (context, provider, _) {
         final enabled = provider.hasDocument && !provider.isLoading;
-        final state = !enabled
-            ? 'No document'
-            : provider.isRunning
-            ? 'Reading'
-            : 'Paused';
+
+        void nudgeSpeed(double delta) {
+          if (!enabled) return;
+          Haptics.selection();
+          provider.setSpeed(provider.speed + delta);
+        }
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(15, 0, 15, 12),
           child: Container(
             decoration: ShapeDecoration(
               shape: shape,
-              gradient: panelGradient,
+              color: cardColor,
               shadows: Expressive.floatingShadow(
                 palette.navy,
-                alpha: isDark ? 0.6 : 0.28,
+                alpha: 0.6,
                 blur: 40,
                 y: 18,
               ),
@@ -1413,7 +1420,7 @@ class _BottomControls extends StatelessWidget {
               shape: shape,
               clipBehavior: Clip.antiAlias,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 18, 14, 10),
+                padding: const EdgeInsets.fromLTRB(11, 16, 11, 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1427,124 +1434,101 @@ class _BottomControls extends StatelessWidget {
                             provider.toggle();
                           },
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: 6),
+                        _DockButton(
+                          semanticLabel: 'Decrease speed',
+                          onTap: enabled ? () => nudgeSpeed(-0.25) : null,
+                          child: _MinusGlyph(color: palette.tan),
+                        ),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                state,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.titleLarge?.copyWith(
-                                  color: palette.tan,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.6,
-                                  fontSize: 22,
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  provider.speedLabel,
+                                  maxLines: 1,
+                                  style: textTheme.headlineMedium?.copyWith(
+                                    color: palette.amber,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.8,
+                                    fontSize: 28,
+                                    height: 1.0,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 3),
-                              Text(
-                                provider.paceLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: palette.tanMuted,
-                                  fontWeight: FontWeight.w700,
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  provider.paceLabel,
+                                  maxLines: 1,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    color: metaColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                    height: 1.0,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        ValueListenableBuilder<int>(
-                          valueListenable: currentPage,
-                          builder: (context, page, _) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: ShapeDecoration(
-                                color: palette.tan,
-                                shape: Expressive.shape(14),
-                              ),
-                              child: Text(
-                                enabled ? '$page/${provider.pageCount}' : '–/–',
-                                style: textTheme.titleSmall?.copyWith(
-                                  color: palette.navy,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                            );
-                          },
+                        const SizedBox(width: 6),
+                        _DockButton(
+                          semanticLabel: 'Increase speed',
+                          onTap: enabled ? () => nudgeSpeed(0.25) : null,
+                          child: _PlusGlyph(color: palette.tan),
                         ),
-                        const SizedBox(width: 4),
-                        _CircleIconButton(
-                          icon: Icons.vertical_align_top_rounded,
-                          onPressed: enabled ? onRestart : null,
-                          tooltip: 'Back to first page',
-                          background: palette.navyHigh,
-                          foreground: palette.tan,
-                          size: 40,
+                        const SizedBox(width: 6),
+                        _DockButton(
+                          semanticLabel: 'Back to first page',
+                          onTap: enabled ? onRestart : null,
+                          child: Icon(
+                            Icons.vertical_align_top_rounded,
+                            size: 26,
+                            color: palette.tan,
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        year2023: false,
-                        trackHeight: 12,
-                        activeTrackColor: palette.amber,
-                        inactiveTrackColor: palette.tan.withValues(alpha: 0.16),
-                        thumbColor: palette.amber,
-                        overlayShape: SliderComponentShape.noOverlay,
-                      ),
-                      child: Slider(
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: _SpeedSlider(
                         value: provider.speed,
-                        min: PdfViewerProvider.minSpeed,
-                        max: PdfViewerProvider.maxSpeed,
-                        divisions: 75,
-                        label: provider.speedLabel,
-                        // A tick every quarter step, so dragging the speed
-                        // feels notched instead of silent.
-                        onChanged: enabled
-                            ? (value) {
-                                final before = (provider.speed * 4).round();
-                                provider.setSpeed(value);
-                                if ((value * 4).round() != before) {
-                                  Haptics.selection();
-                                }
-                              }
-                            : null,
+                        enabled: enabled,
+                        onChanged: (value) {
+                          final before = (provider.speed * 4).round();
+                          provider.setSpeed(value);
+                          if ((value * 4).round() != before) {
+                            Haptics.selection();
+                          }
+                        },
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             'Slower',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: palette.tanMuted,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            provider.speedLabel,
                             style: textTheme.labelLarge?.copyWith(
-                              color: palette.amber,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.2,
+                              color: metaColor,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 17,
                             ),
                           ),
                           Text(
                             'Faster',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: palette.tanMuted,
-                              fontWeight: FontWeight.w700,
+                            style: textTheme.labelLarge?.copyWith(
+                              color: metaColor,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 17,
                             ),
                           ),
                         ],
@@ -1561,8 +1545,8 @@ class _BottomControls extends StatelessWidget {
   }
 }
 
-/// The one primary control in the reader: a solid circle that never carries a
-/// shadow. Its icon swaps with the state.
+/// The one primary control in the reader: a solid amber circle whose icon
+/// swaps between play and pause.
 class _PlayButton extends StatelessWidget {
   const _PlayButton({
     required this.running,
@@ -1584,27 +1568,11 @@ class _PlayButton extends StatelessWidget {
       pressedScale: 0.9,
       semanticLabel: running ? 'Pause auto-scroll' : 'Start auto-scroll',
       child: Container(
-        width: 66,
-        height: 66,
+        width: 72,
+        height: 72,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.lerp(palette.amber, const Color(0xFFFFFFFF), 0.12)!,
-              Color.lerp(palette.amber, palette.navy, 0.14)!,
-            ],
-          ),
-          boxShadow: enabled
-              ? Expressive.shadow(
-                  palette.amber,
-                  alpha: 0.42,
-                  blur: 22,
-                  y: 8,
-                  spread: -4,
-                )
-              : null,
+          color: enabled ? palette.amber : palette.amber.withValues(alpha: 0.5),
         ),
         child: Center(
           child: AnimatedSwitcher(
@@ -1618,12 +1586,220 @@ class _PlayButton extends StatelessWidget {
             child: Icon(
               running ? Icons.pause_rounded : Icons.play_arrow_rounded,
               key: ValueKey<bool>(running),
-              size: 34,
-              color: enabled ? palette.navy : palette.tanMuted,
+              size: running ? 38 : 42,
+              color: palette.navy,
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A 52dp dark circle used for the secondary reader controls (step down/up and
+/// restart). The glyph is laid out separately so the icon weight stays steady.
+class _DockButton extends StatelessWidget {
+  const _DockButton({
+    required this.semanticLabel,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String semanticLabel;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.watch<PaletteController>().palette;
+    final enabled = onTap != null;
+    final buttonBg = Color.lerp(palette.navy, palette.tan, 0.17)!;
+
+    return PressableScale(
+      enabled: enabled,
+      onTap: onTap,
+      pressedScale: 0.9,
+      semanticLabel: semanticLabel,
+      child: Container(
+        width: 52,
+        height: 52,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: enabled ? buttonBg : buttonBg.withValues(alpha: 0.55),
+        ),
+        child: Opacity(opacity: enabled ? 1 : 0.4, child: child),
+      ),
+    );
+  }
+}
+
+class _MinusGlyph extends StatelessWidget {
+  const _MinusGlyph({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 13,
+      height: 3,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
+}
+
+class _PlusGlyph extends StatelessWidget {
+  const _PlusGlyph({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 13,
+      height: 13,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 13,
+            height: 3,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Container(
+            width: 3,
+            height: 13,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Speed slider styled like the classic reader mockup: a rounded amber bar,
+/// a tall thin amber thumb floating with a small gap, and a muted straight
+/// track for the remainder.
+class _SpeedSlider extends StatelessWidget {
+  const _SpeedSlider({
+    required this.value,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final double value;
+  final bool enabled;
+  final ValueChanged<double> onChanged;
+
+  static const double _trackHeight = 14;
+  static const double _thumbWidth = 4;
+  static const double _thumbHeight = 35;
+  static const double _gap = 6.5;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.watch<PaletteController>().palette;
+    final trackColor = Color.lerp(palette.navy, palette.tan, 0.22)!;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final range = PdfViewerProvider.maxSpeed - PdfViewerProvider.minSpeed;
+        final fraction = ((value - PdfViewerProvider.minSpeed) / range).clamp(
+          0.0,
+          1.0,
+        );
+        final travel = (width - _thumbWidth).clamp(0.0, double.infinity);
+        final thumbCenter = _thumbWidth / 2 + fraction * travel;
+        final activeRight = (thumbCenter - _thumbWidth / 2 - _gap).clamp(
+          0.0,
+          width,
+        );
+        final trackLeft = (thumbCenter + _thumbWidth / 2 + _gap).clamp(
+          0.0,
+          width,
+        );
+
+        void seek(double dx) {
+          if (!enabled || travel <= 0) return;
+          final f = ((dx - _thumbWidth / 2) / travel).clamp(0.0, 1.0);
+          onChanged(PdfViewerProvider.minSpeed + f * range);
+        }
+
+        return Semantics(
+          slider: true,
+          enabled: enabled,
+          label: 'Reading speed',
+          value: '${value.toStringAsFixed(2)}x',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (details) => seek(details.localPosition.dx),
+            onHorizontalDragStart: (details) => seek(details.localPosition.dx),
+            onHorizontalDragUpdate: (details) => seek(details.localPosition.dx),
+            child: SizedBox(
+              height: _thumbHeight,
+              width: double.infinity,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (activeRight > 0)
+                    Positioned(
+                      left: 0,
+                      top: (_thumbHeight - _trackHeight) / 2,
+                      width: activeRight,
+                      height: _trackHeight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: enabled
+                              ? palette.amber
+                              : palette.amber.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                  if (trackLeft < width)
+                    Positioned(
+                      left: trackLeft,
+                      top: (_thumbHeight - _trackHeight) / 2,
+                      width: width - trackLeft,
+                      height: _trackHeight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: trackColor,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: thumbCenter - _thumbWidth / 2,
+                    top: 0,
+                    width: _thumbWidth,
+                    height: _thumbHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: enabled
+                            ? palette.amber
+                            : palette.amber.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1710,8 +1886,10 @@ class _PageScrubberState extends State<_PageScrubber> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.watch<PaletteController>().palette;
+    final cardColor = Color.lerp(palette.navy, palette.tan, 0.055)!;
+    final rimColor = Color.lerp(palette.navy, palette.tan, 0.46)!;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1726,7 +1904,7 @@ class _PageScrubberState extends State<_PageScrubber> {
             ? 1.0
             : (viewport / contentExtent).clamp(0.0, 1.0);
         final thumbHeight = (trackHeight * visibleFraction).clamp(
-          44.0,
+          48.0,
           trackHeight,
         );
         final travel = (trackHeight - thumbHeight).clamp(0.0, double.infinity);
@@ -1760,45 +1938,19 @@ class _PageScrubberState extends State<_PageScrubber> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              // Track
+              // Slim amber thumb, floating at the right edge of the page.
               Positioned(
-                right: 7,
-                top: 0,
-                bottom: 0,
-                width: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
-              // Filled portion
-              Positioned(
-                right: 7,
-                top: 0,
-                width: 6,
-                height: thumbCenter,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(alpha: 0.34),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
-              // Thumb
-              Positioned(
-                right: 2,
+                right: 6,
                 top: thumbTop,
-                width: 16,
+                width: 5,
                 height: thumbHeight,
-                child: Container(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colorScheme.primary,
-                    borderRadius: BorderRadius.circular(8),
+                    color: palette.amber,
+                    borderRadius: BorderRadius.circular(3),
                     boxShadow: _dragging
                         ? Expressive.shadow(
-                            colorScheme.primary,
+                            palette.amber,
                             alpha: 0.45,
                             blur: 16,
                             y: 4,
@@ -1806,34 +1958,27 @@ class _PageScrubberState extends State<_PageScrubber> {
                           )
                         : null,
                   ),
-                  child: Center(
-                    child: Container(
-                      width: 3,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: colorScheme.onPrimary.withValues(alpha: 0.75),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
                 ),
               ),
               // Page badge while scrubbing
               if (_dragging)
                 Positioned(
                   top: badgeTop,
-                  right: 26,
+                  right: 24,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 7,
                     ),
                     decoration: ShapeDecoration(
-                      shape: Expressive.shape(12),
-                      color: colorScheme.inverseSurface,
+                      shape: Expressive.shape(
+                        14,
+                        side: BorderSide(color: rimColor, width: 1.2),
+                      ),
+                      color: cardColor,
                       shadows: Expressive.shadow(
-                        colorScheme.inverseSurface,
-                        alpha: 0.3,
+                        palette.navy,
+                        alpha: 0.4,
                         blur: 16,
                         y: 6,
                         spread: -4,
@@ -1842,7 +1987,7 @@ class _PageScrubberState extends State<_PageScrubber> {
                     child: Text(
                       '${widget.currentPage.value} / ${widget.pageCount}',
                       style: textTheme.labelLarge?.copyWith(
-                        color: colorScheme.onInverseSurface,
+                        color: palette.tan,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1884,10 +2029,7 @@ class _PdfPageView extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-        ),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Stack(
         children: [
@@ -2169,19 +2311,21 @@ class _FindBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final palette = context.watch<PaletteController>().palette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final cardColor = Color.lerp(palette.navy, palette.tan, 0.055)!;
+    final rimColor = Color.lerp(palette.navy, palette.tan, 0.46)!;
+    final trackColor = Color.lerp(palette.navy, palette.tan, 0.22)!;
+    final metaColor = Color.lerp(palette.tan, palette.navy, 0.22)!;
+    final buttonBg = Color.lerp(palette.navy, palette.tan, 0.17)!;
 
     final hasQuery = query.isNotEmpty;
     final hasMatches = total > 0;
     final position = hasMatches ? index + 1 : 0;
     final shape = Expressive.shape(
-      Expressive.radiusLarge,
-      side: BorderSide(
-        color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-      ),
+      Expressive.radiusXLarge,
+      side: BorderSide(color: rimColor, width: 1.5),
     );
 
     return Padding(
@@ -2189,21 +2333,10 @@ class _FindBar extends StatelessWidget {
       child: Container(
         decoration: ShapeDecoration(
           shape: shape,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              colorScheme.surfaceContainerLow,
-              Color.lerp(
-                colorScheme.surfaceContainerLow,
-                colorScheme.surfaceContainerHigh,
-                0.55,
-              )!,
-            ],
-          ),
+          color: cardColor,
           shadows: Expressive.floatingShadow(
             palette.navy,
-            alpha: isDark ? 0.55 : 0.16,
+            alpha: 0.6,
             blur: 28,
             y: 12,
           ),
@@ -2216,18 +2349,16 @@ class _FindBar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
             child: Row(
               children: [
-                Icon(
-                  Icons.search_rounded,
-                  size: 20,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                Icon(Icons.search_rounded, size: 20, color: metaColor),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
                     controller: controller,
                     focusNode: focusNode,
+                    cursorColor: palette.amber,
                     textInputAction: TextInputAction.search,
                     style: textTheme.bodyLarge?.copyWith(
+                      color: palette.tan,
                       fontWeight: FontWeight.w700,
                     ),
                     onChanged: onChanged,
@@ -2237,7 +2368,7 @@ class _FindBar extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: 'Find in document',
                       hintStyle: textTheme.bodyLarge?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                        color: metaColor,
                         fontWeight: FontWeight.w500,
                       ),
                       filled: false,
@@ -2256,7 +2387,7 @@ class _FindBar extends StatelessWidget {
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: colorScheme.primary,
+                      color: palette.amber,
                     ),
                   )
                 else if (hasQuery)
@@ -2266,15 +2397,13 @@ class _FindBar extends StatelessWidget {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest,
+                      color: trackColor,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       hasMatches ? '$position/$total' : 'No matches',
                       style: textTheme.labelLarge?.copyWith(
-                        color: hasMatches
-                            ? colorScheme.onSurface
-                            : colorScheme.error,
+                        color: hasMatches ? palette.tan : palette.amber,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -2283,7 +2412,7 @@ class _FindBar extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest,
+                    color: buttonBg,
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Row(
@@ -2293,11 +2422,13 @@ class _FindBar extends StatelessWidget {
                         icon: Icons.keyboard_arrow_up_rounded,
                         tooltip: 'Previous match',
                         onPressed: hasMatches ? onPrevious : null,
+                        color: palette.tan,
                       ),
                       _MiniIconButton(
                         icon: Icons.keyboard_arrow_down_rounded,
                         tooltip: 'Next match',
                         onPressed: hasMatches ? onNext : null,
+                        color: palette.tan,
                       ),
                     ],
                   ),
@@ -2307,8 +2438,8 @@ class _FindBar extends StatelessWidget {
                   icon: Icons.close_rounded,
                   onPressed: onClose,
                   tooltip: 'Close find bar',
-                  background: colorScheme.surfaceContainerHighest,
-                  foreground: colorScheme.onSurface,
+                  background: buttonBg,
+                  foreground: palette.tan,
                   size: 40,
                 ),
               ],
@@ -2326,19 +2457,20 @@ class _MiniIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     required this.tooltip,
+    this.color,
   });
 
   final IconData icon;
   final VoidCallback? onPressed;
   final String tooltip;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
-    final color = enabled
-        ? colorScheme.onSurface
-        : colorScheme.onSurfaceVariant.withValues(alpha: 0.4);
+    final baseColor = color ?? colorScheme.onSurface;
+    final resolved = enabled ? baseColor : baseColor.withValues(alpha: 0.4);
 
     final button = Semantics(
       button: true,
@@ -2358,7 +2490,7 @@ class _MiniIconButton extends StatelessWidget {
                     Haptics.tap();
                     onPressed!();
                   },
-            child: Icon(icon, size: 20, color: color),
+            child: Icon(icon, size: 20, color: resolved),
           ),
         ),
       ),
