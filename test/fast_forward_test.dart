@@ -56,23 +56,16 @@ Widget _fastForwardButtonHost(
 }
 
 void main() {
-  test('fast-forward defaults to 4x with 1x..10x options', () {
+  test('fast-forward defaults to 4x with 1x..20x options', () {
     final provider = PdfViewerProvider();
     expect(provider.fastForwardSpeed, 4.0);
     expect(provider.isFastForwarding, isFalse);
     expect(provider.normalSpeed, 1.0);
-    expect(PdfViewerProvider.fastForwardSpeeds, [
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-    ]);
+    expect(
+      PdfViewerProvider.fastForwardSpeeds,
+      List<double>.generate(20, (index) => index + 1),
+    );
+    expect(PdfViewerProvider.maxFastForwardSpeed, 20.0);
     provider.dispose();
   });
 
@@ -149,11 +142,43 @@ void main() {
     expect(provider.fastForwardSpeed, 6.5);
 
     await provider.updateFastForwardSpeed(99);
-    expect(provider.fastForwardSpeed, 10.0);
+    expect(provider.fastForwardSpeed, 20.0);
     await provider.updateFastForwardSpeed(-5);
     expect(provider.fastForwardSpeed, 1.0);
     provider.dispose();
   });
+
+  test(
+    'leaving fast-forward at 1x restores the 4x default for next time',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final provider = _DocumentProvider();
+
+      // Swiping down to 1x while holding still slows down during the hold, but
+      // releasing snaps the stored boost back to the 4x default.
+      provider.setFastForwardHeld(true);
+      await provider.updateFastForwardSpeed(1);
+      expect(provider.speed, 1.0);
+      provider.setFastForwardHeld(false);
+      expect(provider.isFastForwarding, isFalse);
+      expect(provider.fastForwardSpeed, 4.0);
+      expect(provider.speed, 1.0);
+
+      provider.toggleFastForward();
+      expect(provider.isFastForwarding, isTrue);
+      expect(provider.speed, 4.0);
+      provider.toggleFastForward();
+
+      // Setting 1x explicitly stays active while latched, then resets when off.
+      await provider.setFastForwardSpeed(1);
+      expect(provider.isFastForwardLatched, isTrue);
+      expect(provider.speed, 1.0);
+      provider.toggleFastForward();
+      expect(provider.isFastForwarding, isFalse);
+      expect(provider.fastForwardSpeed, 4.0);
+      provider.dispose();
+    },
+  );
 
   test(
     'choosing a fast-forward speed engages it and nudges adjust it',
@@ -177,30 +202,30 @@ void main() {
       expect(provider.fastForwardSpeedLabel, '7×');
 
       await provider.setFastForwardSpeed(99);
-      expect(provider.fastForwardSpeed, 10.0);
+      expect(provider.fastForwardSpeed, 20.0);
       await provider.setFastForwardSpeed(0);
       expect(provider.fastForwardSpeed, 1.0);
 
-      // Changing the reading speed leaves fast-forward and keeps the chosen
-      // fast-forward speed for next time.
+      // Changing the reading speed leaves fast-forward; a leftover 1x boost
+      // snaps back to the 4x default rather than being kept.
       await provider.setSpeed(2.5);
       expect(provider.isFastForwarding, isFalse);
       expect(provider.normalSpeed, 2.5);
       expect(provider.speed, 2.5);
-      expect(provider.fastForwardSpeed, 1.0);
+      expect(provider.fastForwardSpeed, 4.0);
       provider.dispose();
     },
   );
 
   test(
-    'fast-forward speed is persisted and loaded clamped to 1x..10x',
+    'fast-forward speed is persisted and loaded clamped to 1x..20x',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'pdf_fast_forward_speed': 8.0,
+        'pdf_fast_forward_speed': 17.0,
       });
       final provider = PdfViewerProvider();
       await provider.initialize();
-      expect(provider.fastForwardSpeed, 8.0);
+      expect(provider.fastForwardSpeed, 17.0);
       expect(provider.isFastForwarding, isFalse);
       provider.dispose();
 
@@ -209,12 +234,12 @@ void main() {
       });
       final clamped = PdfViewerProvider();
       await clamped.initialize();
-      expect(clamped.fastForwardSpeed, 10.0);
+      expect(clamped.fastForwardSpeed, 20.0);
       clamped.dispose();
     },
   );
 
-  testWidgets('fast-forward sheet shows 1x to 10x and returns the selection', (
+  testWidgets('fast-forward sheet shows 1x to 20x and returns the selection', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -255,14 +280,58 @@ void main() {
       find.text('Choose how fast the fast-forward button scrolls.'),
       findsOneWidget,
     );
-    for (var speed = 1; speed <= 10; speed++) {
+    for (var speed = 1; speed <= 20; speed++) {
       expect(find.text('$speed×'), findsOneWidget);
     }
 
-    await tester.tap(find.text('7×'));
+    await tester.tap(find.text('17×'));
     await tester.pumpAndSettle();
-    expect(picked, 7.0);
+    expect(picked, 17.0);
     expect(find.text('Fast-forward'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fast-forward sheet scrolls on a short screen to reach 20x', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    double? picked;
+    await tester.pumpWidget(
+      ChangeNotifierProvider<PaletteController>(
+        create: (_) => PaletteController()..load(),
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () async {
+                    picked = await showFastForwardSheet(
+                      context,
+                      selectedSpeed: 4,
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.scrollUntilVisible(find.text('20×'), 80);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20×'));
+    await tester.pumpAndSettle();
+    expect(picked, 20.0);
     expect(tester.takeException(), isNull);
   });
 
@@ -343,13 +412,13 @@ void main() {
     await tester.pump();
     expect(provider.fastForwardSpeed, 4.0);
 
-    // Clamps at 10x and reverses immediately from the limit.
-    await gesture.moveBy(const Offset(0, -196));
+    // Clamps at 20x and reverses immediately from the limit.
+    await gesture.moveBy(const Offset(0, -448));
     await tester.pump();
-    expect(provider.fastForwardSpeed, 10.0);
+    expect(provider.fastForwardSpeed, 20.0);
     await gesture.moveBy(const Offset(0, 28));
     await tester.pump();
-    expect(provider.fastForwardSpeed, 9.0);
+    expect(provider.fastForwardSpeed, 19.0);
 
     // A swipe counts as a hold, so releasing does not latch fast-forward on.
     await gesture.up();
@@ -357,7 +426,38 @@ void main() {
     expect(provider.isFastForwarding, isFalse);
     expect(provider.isFastForwardLatched, isFalse);
     expect(provider.speed, 1.0);
-    expect(provider.fastForwardSpeed, 9.0);
+    expect(provider.fastForwardSpeed, 19.0);
+
+    provider.dispose();
+    palette.dispose();
+  });
+
+  testWidgets('swiping down to 1x then releasing leaves the next tap at 4x', (
+    WidgetTester tester,
+  ) async {
+    final provider = _DocumentProvider();
+    final palette = PaletteController();
+    await tester.pumpWidget(
+      _fastForwardButtonHost(provider, palette, onDoubleTap: () {}),
+    );
+
+    final center = tester.getCenter(find.byType(FastForwardButton));
+    final gesture = await tester.startGesture(center);
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 84));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 1.0);
+    expect(provider.speed, 1.0);
+
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(provider.fastForwardSpeed, 4.0);
+    expect(provider.isFastForwarding, isFalse);
+
+    await tester.tap(find.byType(FastForwardButton));
+    await tester.pump();
+    expect(provider.isFastForwardLatched, isTrue);
+    expect(provider.speed, 4.0);
 
     provider.dispose();
     palette.dispose();

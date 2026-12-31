@@ -23,9 +23,10 @@ for opening PDFs from any file manager, browser or download.
 - Fast-forward button: hold it to boost playback to `4×` by default for as
   long as you keep your finger down, releasing to return to your reading speed.
   While holding, swipe up to speed up or swipe back down to slow down, one
-  `1×` step per notch from `1×` to `10×`. Tap to latch fast-forward on or off,
-  and double-tap to pick any boost from `1×` to `10×`; the chosen speed is
-  remembered.
+  `1×` step per notch from `1×` to `20×`. Tap to latch fast-forward on or off,
+  and double-tap to pick any boost from `1×` to `20×`; the chosen speed is
+  remembered. If fast-forward is turned off while left at `1×`, it snaps back
+  to the `4×` default so the next tap boosts instead of looking stuck.
 - Search inside the PDF, Drive-style: tap the search icon to open a floating
   find bar at the top of the reader, and every match is highlighted in yellow
   with the active match in amber. Navigate matches with the up/down arrows or

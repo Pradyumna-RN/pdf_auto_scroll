@@ -21,7 +21,7 @@ Future<double?> showFastForwardSheet(
   );
 }
 
-/// Bottom sheet with every fast-forward speed from 1x to 10x. Tapping a speed
+/// Bottom sheet with every fast-forward speed from 1x to 20x. Tapping a speed
 /// applies it and closes the sheet.
 class FastForwardSheet extends StatelessWidget {
   const FastForwardSheet({super.key, required this.selectedSpeed});
@@ -56,7 +56,7 @@ class FastForwardSheet extends StatelessWidget {
         child: SafeArea(
           top: false,
           minimum: const EdgeInsets.only(bottom: 12),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,

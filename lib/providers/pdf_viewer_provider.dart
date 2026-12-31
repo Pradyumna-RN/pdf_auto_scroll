@@ -18,9 +18,9 @@ class PdfViewerProvider extends ChangeNotifier {
 
   /// Fast-forward is a temporary speed boost layered over the normal reading
   /// speed. The quick button jumps to [defaultFastForwardSpeed] unless the
-  /// user picks another value from 1x to 10x.
+  /// user picks another value from 1x to 20x.
   static const double minFastForwardSpeed = 1.0;
-  static const double maxFastForwardSpeed = 10.0;
+  static const double maxFastForwardSpeed = 20.0;
   static const double defaultFastForwardSpeed = 4.0;
   static const List<double> fastForwardSpeeds = <double>[
     1,
@@ -33,6 +33,16 @@ class PdfViewerProvider extends ChangeNotifier {
     8,
     9,
     10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
   ];
 
   static const String _speedKey = 'pdf_reading_speed';
@@ -455,6 +465,7 @@ class PdfViewerProvider extends ChangeNotifier {
     if (!hasDocument || _isLoading) return;
     _fastForwardHeld = false;
     _fastForwarding = !_fastForwarding;
+    _restoreDefaultBoostIfIdleAtMin();
     notifyListeners();
   }
 
@@ -465,6 +476,7 @@ class PdfViewerProvider extends ChangeNotifier {
     if (held && (!hasDocument || _isLoading)) return;
     if (_fastForwardHeld == held) return;
     _fastForwardHeld = held;
+    if (!held) _restoreDefaultBoostIfIdleAtMin();
     notifyListeners();
   }
 
@@ -473,10 +485,23 @@ class PdfViewerProvider extends ChangeNotifier {
     if (!_fastForwarding && !_fastForwardHeld) return;
     _fastForwarding = false;
     _fastForwardHeld = false;
+    _restoreDefaultBoostIfIdleAtMin();
     notifyListeners();
   }
 
-  /// Chooses the fast-forward speed (clamped to 1x..10x) and engages
+  /// A fast-forward speed of 1x is the same as normal reading, so resting
+  /// there while fast-forward is off would make the next tap look stuck. Once
+  /// fast-forward is fully off (neither latched nor held), snap a leftover 1x
+  /// boost back to [defaultFastForwardSpeed] so the next tap boosts to 4x.
+  void _restoreDefaultBoostIfIdleAtMin() {
+    if (isFastForwarding || _fastForwardSpeed > minFastForwardSpeed + 0.001) {
+      return;
+    }
+    _fastForwardSpeed = defaultFastForwardSpeed;
+    unawaited(_saveFastForwardSpeed(defaultFastForwardSpeed));
+  }
+
+  /// Chooses the fast-forward speed (clamped to 1x..20x) and engages
   /// fast-forward so the chosen pace takes effect immediately.
   Future<void> setFastForwardSpeed(double value) async {
     final next = value
@@ -521,6 +546,7 @@ class PdfViewerProvider extends ChangeNotifier {
     _normalSpeed = next;
     _fastForwarding = false;
     _fastForwardHeld = false;
+    _restoreDefaultBoostIfIdleAtMin();
     notifyListeners();
     if (!speedChanged) return;
     try {
