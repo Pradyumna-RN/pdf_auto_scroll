@@ -1495,15 +1495,23 @@ class _BottomControls extends StatelessWidget {
                         FastForwardButton(
                           enabled: enabled,
                           active: provider.isFastForwarding,
+                          speed: provider.fastForwardSpeed,
+                          minSpeed: PdfViewerProvider.minFastForwardSpeed,
+                          maxSpeed: PdfViewerProvider.maxFastForwardSpeed,
                           semanticLabel: provider.isFastForwardLatched
                               ? 'Turn off fast-forward at '
-                                    '${provider.fastForwardSpeedLabel}'
+                                    '${provider.fastForwardSpeedLabel}. Hold '
+                                    'and swipe up or down to change speed'
                               : 'Fast-forward at '
-                                    '${provider.fastForwardSpeedLabel}',
+                                    '${provider.fastForwardSpeedLabel}. Hold '
+                                    'and swipe up or down to change speed',
                           onPressStart: startFastForwardHold,
                           onHoldEnd: endFastForwardHold,
                           onTapCommitted: commitFastForwardTap,
                           onDoubleTap: openFastForwardSettings,
+                          onSpeedChanged: (value) {
+                            provider.updateFastForwardSpeed(value);
+                          },
                         ),
                       ],
                     ),

@@ -489,8 +489,25 @@ class PdfViewerProvider extends ChangeNotifier {
     _fastForwarding = true;
     if (!changed) return;
     notifyListeners();
+    await _saveFastForwardSpeed(next);
+  }
+
+  /// Updates the fast-forward speed while holding the button without changing
+  /// whether fast-forward is latched or held. Used by the swipe-up/down
+  /// gesture so releasing the hold still returns to normal speed.
+  Future<void> updateFastForwardSpeed(double value) async {
+    final next = value
+        .clamp(minFastForwardSpeed, maxFastForwardSpeed)
+        .toDouble();
+    if (next == _fastForwardSpeed) return;
+    _fastForwardSpeed = next;
+    notifyListeners();
+    await _saveFastForwardSpeed(next);
+  }
+
+  Future<void> _saveFastForwardSpeed(double value) async {
     try {
-      await _prefs?.setDouble(_fastForwardSpeedKey, next);
+      await _prefs?.setDouble(_fastForwardSpeedKey, value);
     } catch (error) {
       debugPrint('Failed to save fast-forward speed: $error');
     }
@@ -517,7 +534,7 @@ class PdfViewerProvider extends ChangeNotifier {
   /// fast-forward speed, so the displayed speed never jumps back to normal.
   Future<void> nudgeSpeed(double delta) async {
     if (isFastForwarding) {
-      await setFastForwardSpeed(_fastForwardSpeed + delta);
+      await updateFastForwardSpeed(_fastForwardSpeed + delta);
     } else {
       await setSpeed(_normalSpeed + delta);
     }

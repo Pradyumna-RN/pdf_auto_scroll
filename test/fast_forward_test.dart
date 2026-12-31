@@ -32,6 +32,9 @@ Widget _fastForwardButtonHost(
             builder: (context, current, _) => FastForwardButton(
               enabled: true,
               active: current.isFastForwarding,
+              speed: current.fastForwardSpeed,
+              minSpeed: PdfViewerProvider.minFastForwardSpeed,
+              maxSpeed: PdfViewerProvider.maxFastForwardSpeed,
               semanticLabel: 'Fast-forward',
               onPressStart: () => current.setFastForwardHeld(true),
               onHoldEnd: () => current.setFastForwardHeld(false),
@@ -40,6 +43,9 @@ Widget _fastForwardButtonHost(
                 // Undo the first quick tap's toggle, mirroring the reader.
                 current.toggleFastForward();
                 onDoubleTap();
+              },
+              onSpeedChanged: (value) {
+                current.updateFastForwardSpeed(value);
               },
             ),
           ),
@@ -124,6 +130,30 @@ void main() {
       provider.dispose();
     },
   );
+
+  test('updating the fast-forward speed keeps the held state intact', () async {
+    final provider = _DocumentProvider();
+    provider.setFastForwardHeld(true);
+    expect(provider.speed, 4.0);
+
+    await provider.updateFastForwardSpeed(6.5);
+    expect(provider.fastForwardSpeed, 6.5);
+    expect(provider.fastForwardSpeedLabel, '6.50×');
+    expect(provider.isFastForwarding, isTrue);
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.speed, 6.5);
+
+    // Releasing the hold drops back to normal speed but keeps the new boost.
+    provider.setFastForwardHeld(false);
+    expect(provider.speed, 1.0);
+    expect(provider.fastForwardSpeed, 6.5);
+
+    await provider.updateFastForwardSpeed(99);
+    expect(provider.fastForwardSpeed, 10.0);
+    await provider.updateFastForwardSpeed(-5);
+    expect(provider.fastForwardSpeed, 1.0);
+    provider.dispose();
+  });
 
   test(
     'choosing a fast-forward speed engages it and nudges adjust it',
@@ -272,6 +302,90 @@ void main() {
     await secondHold.up();
     await tester.pump();
     expect(provider.isFastForwardLatched, isTrue);
+    expect(provider.speed, 6.0);
+
+    provider.dispose();
+    palette.dispose();
+  });
+
+  testWidgets('swiping up while held speeds up and swiping down slows down', (
+    WidgetTester tester,
+  ) async {
+    final provider = _DocumentProvider();
+    final palette = PaletteController();
+    await tester.pumpWidget(
+      _fastForwardButtonHost(provider, palette, onDoubleTap: () {}),
+    );
+
+    final center = tester.getCenter(find.byType(FastForwardButton));
+    final gesture = await tester.startGesture(center);
+    await tester.pump();
+    expect(provider.isFastForwarding, isTrue);
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.speed, 4.0);
+
+    // Each 28dp swipe notch changes the boost by 1x.
+    await gesture.moveBy(const Offset(0, -28));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 5.0);
+    expect(provider.speed, 5.0);
+
+    await gesture.moveBy(const Offset(0, -28));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 6.0);
+    expect(provider.speed, 6.0);
+
+    await gesture.moveBy(const Offset(0, 28));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 5.0);
+
+    await gesture.moveBy(const Offset(0, 28));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 4.0);
+
+    // Clamps at 10x and reverses immediately from the limit.
+    await gesture.moveBy(const Offset(0, -196));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 10.0);
+    await gesture.moveBy(const Offset(0, 28));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 9.0);
+
+    // A swipe counts as a hold, so releasing does not latch fast-forward on.
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(provider.isFastForwarding, isFalse);
+    expect(provider.isFastForwardLatched, isFalse);
+    expect(provider.speed, 1.0);
+    expect(provider.fastForwardSpeed, 9.0);
+
+    provider.dispose();
+    palette.dispose();
+  });
+
+  testWidgets('swiping while latched changes the boost and stays latched', (
+    WidgetTester tester,
+  ) async {
+    final provider = _DocumentProvider();
+    final palette = PaletteController();
+    await tester.pumpWidget(
+      _fastForwardButtonHost(provider, palette, onDoubleTap: () {}),
+    );
+    await provider.setFastForwardSpeed(4);
+    await tester.pump();
+
+    final center = tester.getCenter(find.byType(FastForwardButton));
+    final gesture = await tester.startGesture(center);
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -56));
+    await tester.pump();
+    expect(provider.fastForwardSpeed, 6.0);
+    expect(provider.isFastForwardLatched, isTrue);
+
+    await gesture.up();
+    await tester.pump();
+    expect(provider.isFastForwardLatched, isTrue);
+    expect(provider.isFastForwarding, isTrue);
     expect(provider.speed, 6.0);
 
     provider.dispose();

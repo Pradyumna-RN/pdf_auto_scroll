@@ -4,13 +4,15 @@ import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/haptics.dart';
 import '../theme/expressive.dart';
 import '../theme/palette.dart';
 
 /// Fast-forward dock button with three gestures:
 ///
 /// * hold — boosts speed immediately for as long as the finger stays down and
-///   returns to the previous state on release;
+///   returns to the previous state on release. While held, swiping up raises
+///   the boost speed one step per drag notch and swiping down lowers it;
 /// * tap — latches fast-forward on (or off when already latched);
 /// * double-tap — opens the speed picker without changing the speed state.
 ///
@@ -22,20 +24,32 @@ class FastForwardButton extends StatefulWidget {
     super.key,
     required this.enabled,
     required this.active,
+    required this.speed,
+    required this.minSpeed,
+    required this.maxSpeed,
     required this.semanticLabel,
     required this.onPressStart,
     required this.onHoldEnd,
     required this.onTapCommitted,
     required this.onDoubleTap,
+    required this.onSpeedChanged,
   });
 
   final bool enabled;
   final bool active;
+
+  /// Fast-forward speed shown when the press starts, and the limits the
+  /// swipe gesture can move it between.
+  final double speed;
+  final double minSpeed;
+  final double maxSpeed;
+
   final String semanticLabel;
   final VoidCallback onPressStart;
   final VoidCallback onHoldEnd;
   final VoidCallback onTapCommitted;
   final VoidCallback onDoubleTap;
+  final ValueChanged<double> onSpeedChanged;
 
   @override
   State<FastForwardButton> createState() => _FastForwardButtonState();
@@ -44,12 +58,19 @@ class FastForwardButton extends StatefulWidget {
 class _FastForwardButtonState extends State<FastForwardButton> {
   static const Duration _holdDelay = Duration(milliseconds: 300);
   static const Duration _doubleTapWindow = kDoubleTapTimeout;
+  static const double _speedStep = 1.0;
+  static const double _dragStepPixels = 28.0;
+  static const double _swipeSlop = 10.0;
 
   Timer? _holdTimer;
   Timer? _tapWindowTimer;
   bool _pressed = false;
   bool _holdReached = false;
   bool _secondPress = false;
+  bool _swiped = false;
+  double _currentSpeed = 0;
+  double _dragAccumulator = 0;
+  double _dragTravel = 0;
 
   @override
   void dispose() {
@@ -80,8 +101,45 @@ class _FastForwardButtonState extends State<FastForwardButton> {
     setState(() {
       _pressed = true;
       _holdReached = false;
+      _swiped = false;
     });
+    _currentSpeed = widget.speed;
+    _dragAccumulator = 0;
+    _dragTravel = 0;
     widget.onPressStart();
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (!_pressed) return;
+    final dy = event.delta.dy;
+    if (dy == 0) return;
+    _dragTravel += dy.abs();
+    if (_dragTravel > _swipeSlop) _swiped = true;
+    // Dragging up (negative dy) speeds up; dragging back down slows down.
+    _dragAccumulator -= dy;
+    while (_dragAccumulator >= _dragStepPixels) {
+      _dragAccumulator -= _dragStepPixels;
+      _applyDragStep(1);
+    }
+    while (_dragAccumulator <= -_dragStepPixels) {
+      _dragAccumulator += _dragStepPixels;
+      _applyDragStep(-1);
+    }
+  }
+
+  void _applyDragStep(double direction) {
+    final next = (_currentSpeed + direction * _speedStep)
+        .clamp(widget.minSpeed, widget.maxSpeed)
+        .toDouble();
+    if (next == _currentSpeed) {
+      // At a limit: drop leftover travel so reversing direction responds right
+      // away instead of having to unwind an invisible overscroll.
+      _dragAccumulator = 0;
+      return;
+    }
+    _currentSpeed = next;
+    Haptics.selection();
+    widget.onSpeedChanged(next);
   }
 
   void _handlePointerUp(PointerUpEvent event) {
@@ -90,12 +148,15 @@ class _FastForwardButtonState extends State<FastForwardButton> {
     _holdTimer = null;
     final wasHold = _holdReached;
     final wasSecondPress = _secondPress;
+    final wasSwiped = _swiped;
     _holdReached = false;
     _secondPress = false;
+    _swiped = false;
     setState(() => _pressed = false);
 
-    if (wasHold) {
-      // A hold is momentary: release returns to whatever was latched before.
+    if (wasHold || wasSwiped) {
+      // A hold (or a swipe made while pressing) is momentary: release returns
+      // to whatever was latched before.
       widget.onHoldEnd();
       return;
     }
@@ -122,6 +183,7 @@ class _FastForwardButtonState extends State<FastForwardButton> {
     _holdTimer = null;
     _holdReached = false;
     _secondPress = false;
+    _swiped = false;
     setState(() => _pressed = false);
     widget.onHoldEnd();
   }
@@ -141,6 +203,7 @@ class _FastForwardButtonState extends State<FastForwardButton> {
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _handlePointerDown,
+        onPointerMove: _handlePointerMove,
         onPointerUp: _handlePointerUp,
         onPointerCancel: _handlePointerCancel,
         child: AnimatedScale(
